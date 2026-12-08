@@ -16,7 +16,10 @@ Page({
         this.setData({ users, buildings, visibleUsers: users.slice(0, this.data.pageSize) });
       } else if (this.data.tab === 'repair') {
         const [config, buildings] = await Promise.all([request('/admin/repair-config'), request('/buildings')]);
-        this.setData({ config, buildings });
+        const dayLabels = { DAILY: '日常', WEEKEND: '周末', HOLIDAY: '节假日' }, segmentLabels = { MORNING: '上午', AFTERNOON: '下午', EVENING: '晚上' };
+        config.workPeriods = (config.workPeriods || []).map(row => ({ ...row, scheduleKey: `${row.day_type}_${row.segment_code}`, dayLabel: dayLabels[row.day_type], segmentLabel: segmentLabels[row.segment_code], start_time: String(row.start_time || '').slice(0, 5), end_time: String(row.end_time || '').slice(0, 5) }));
+        config.calendarExceptions = (config.calendarExceptions || []).map(row => ({ ...row, dayTypeLabel: dayLabels[row.day_type] || row.day_type, calendarDateLabel: String(row.calendar_date).slice(0, 10) }));
+        this.setData({ config, buildings, calendarExceptionDate: '', calendarExceptionType: 'HOLIDAY', calendarExceptionTypeIndex: 2, calendarExceptionTypes: [{ value: 'DAILY', label: '日常时段' }, { value: 'WEEKEND', label: '周末时段' }, { value: 'HOLIDAY', label: '节假日时段' }], calendarExceptionDescription: '' });
       } else if (this.data.tab === 'backup') {
         this.setData({ backups: await request('/admin/backup-tasks') });
       } else {
@@ -194,10 +197,29 @@ Page({
   },
   parseIds(value, validIds) { return value.split(',').map(item => item.trim()).filter(Boolean).map(item => { if (!validIds.includes(item)) throw new Error(`无效编号：${item}`); return Number(item); }); },
   ruleInput(e) { this.setData({ [`config.rule.${e.currentTarget.dataset.key}`]: e.detail.value }); },
+  workPeriodInput(e) { const { index, key } = e.currentTarget.dataset; this.setData({ [`config.workPeriods.${index}.${key}`]: e.detail.value }); },
+  calendarExceptionDateChange(e) { this.setData({ calendarExceptionDate: e.detail.value }); },
+  calendarExceptionTypeChange(e) { const calendarExceptionTypeIndex = Number(e.detail.value); this.setData({ calendarExceptionTypeIndex, calendarExceptionType: this.data.calendarExceptionTypes[calendarExceptionTypeIndex]?.value || 'HOLIDAY' }); },
+  calendarExceptionDescription(e) { this.setData({ calendarExceptionDescription: e.detail.value }); },
+  async saveCalendarException() {
+    if (!this.data.calendarExceptionDate || !this.data.calendarExceptionDescription.trim()) { wx.showToast({ title: '请选择日期并填写说明', icon: 'none' }); return; }
+    try { await request('/admin/repair-calendar-exceptions', { method: 'POST', data: { calendarDate: this.data.calendarExceptionDate, dayType: this.data.calendarExceptionType, description: this.data.calendarExceptionDescription.trim() } }); wx.showToast({ title: '日历例外已保存' }); this.load(); } catch (error) { showError(error); }
+  },
+  async deleteCalendarException(e) {
+    const date = e.currentTarget.dataset.date;
+    const ok = await new Promise(resolve => wx.showModal({ title: '删除日历例外', content: `删除 ${date} 的工作时段例外？`, success: result => resolve(result.confirm) }));
+    if (!ok) return;
+    try { await request(`/admin/repair-calendar-exceptions/${date}`, { method: 'DELETE' }); wx.showToast({ title: '日历例外已删除' }); this.load(); } catch (error) { showError(error); }
+  },
   async saveRule() {
     const rule = (this.data.config && this.data.config.rule) || {};
     const fields = [
       { key: 'accept_minutes', label: '接单时限', min: 5, max: 240 },
+      { key: 'review_minutes', label: '审核时限', min: 1, max: 10080 },
+      { key: 'near_minutes', label: '截止前提醒提前量', min: 1, max: 10080 },
+      { key: 'review_escalation_minutes', label: '审核逾期升级等待', min: 1, max: 1440 },
+      { key: 'reminder_repeat_minutes', label: '重复提醒间隔', min: 1, max: 1440 },
+      { key: 'manual_reminder_minutes', label: '待人工处理提醒间隔', min: 1, max: 1440 },
       { key: 'normal_minutes', label: '普通维修时限', min: 30, max: 10080 },
       { key: 'urgent_minutes', label: '紧急维修时限', min: 5, max: 1440 },
       { key: 'confirm_days', label: '完工确认时限', min: 1, max: 30 },
@@ -211,7 +233,9 @@ Page({
       if (value < field.min || value > field.max) { wx.showToast({ title: `${field.label}需在 ${field.min}~${field.max} 之间`, icon: 'none' }); return; }
       payload[field.key] = value;
     }
-    try { await request('/admin/repair-rules', { method: 'POST', data: payload }); wx.showToast({ title: '维修规则已保存' }); this.load(); } catch (error) { showError(error); }
+    if (payload.near_minutes >= payload.review_minutes) { wx.showToast({ title: '截止前提醒提前量必须小于审核时限', icon: 'none' }); return; }
+    payload.workPeriods = (this.data.config.workPeriods || []).map(item => ({ dayType: item.day_type, segmentCode: item.segment_code, startTime: item.start_time, endTime: item.end_time, enabled: Boolean(Number(item.enabled)) }));
+    try { await request('/admin/repair-rules', { method: 'POST', data: payload }); wx.showToast({ title: '维修规则新版本已发布' }); this.load(); } catch (error) { showError(error); }
   },
   async deleteUser(e) {
     const id = e.currentTarget.dataset.id;

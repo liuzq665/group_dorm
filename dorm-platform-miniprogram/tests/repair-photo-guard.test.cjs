@@ -30,7 +30,12 @@ function mountRepairForm(env, data) {
   const page = env.page.current;
   page.data = {
     ...page.data,
-    categories: [{ id: 1, name: '水暖维修' }],
+    workTypes: [{ id: 1, name: '水暖维修' }],
+    workTypeIndex: 0,
+    workTypeName: '水暖维修',
+    workTypeChosen: true,
+    categories: [{ id: 1, name: '水暖维修', workTypeId: 1 }],
+    filteredCategories: [{ id: 1, name: '水暖维修', workTypeId: 1 }],
     categoryIndex: 0,
     categoryName: '水暖维修',
     categoryChosen: true,
@@ -80,10 +85,17 @@ test('cancelling the empty-photo confirmation opens the picker instead of submit
 test('existing attachments skip the empty-photo confirmation', async () => {
   const env = setup({ confirm: true });
   try {
-    const page = mountRepairForm(env, { editing: true, orderId: '8', existing: [{ file_id: 5, original_name: 'a.png' }] });
+    const page = mountRepairForm(env, {
+      editing: true,
+      orderId: '8',
+      existing: [{ file_id: 5, original_name: 'a.png' }],
+      files: [{ path: 'replacement.jpg', name: 'replacement.jpg' }]
+    });
+    page.removeExistingFile({ currentTarget: { dataset: { index: '0' } } });
     await page.save({ currentTarget: { dataset: { submit: 'true' } } });
     assert.equal(env.modals.length, 0);
-    assert.ok(env.requests.some(item => item.url.endsWith('/repair-orders/8')));
+    const saved = env.requests.find(item => item.url.endsWith('/repair-orders/8'));
+    assert.deepEqual(saved.data.fileIds, [1]);
   } finally {
     Object.assign(global, env.original);
     delete require.cache[require.resolve('../pages/repair-form/index')];

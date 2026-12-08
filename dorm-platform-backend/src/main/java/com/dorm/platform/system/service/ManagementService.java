@@ -1,8 +1,11 @@
 package com.dorm.platform.system.service;
 
 import com.dorm.platform.common.*;
+import com.dorm.platform.notice.service.NoticeService;
+import com.dorm.platform.repair.service.RepairService;
 import com.dorm.platform.security.*;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import java.time.*;
 import java.util.*;
@@ -11,11 +14,16 @@ import static com.dorm.platform.common.BizException.require;
 
 @Service
 public class ManagementService {
+ private static final String ACTIVE_REPAIR_COUNT="SELECT COUNT(*) FROM v_repair_order_dashboard o WHERE o.current_status IN ('PENDING_ACCEPT','ACCEPTED','DELAYED') AND o.repairer_user_id=";
  private final SqlStore db;
  private final DataScope scope;
- public ManagementService(SqlStore db,DataScope scope){
+ private final NoticeService notice;
+  private final RepairService repair;
+  public ManagementService(SqlStore db,DataScope scope,NoticeService notice,RepairService repair){
+  this.notice=notice;
   this.db=db;
   this.scope=scope;
+   this.repair=repair;
  }
  public List<Map<String,Object>> homes(CurrentUser u,boolean history){role(u,"STUDENT","DORM_MANAGER","ADMIN");String filter=u.role().equals("STUDENT")?"a.student_id="+u.id():scope.buildingFilter(u,"r.building_id");return db.rows("SELECT a.*,s.student_name,s.student_no,s.login_account,s.phone,s.gender,sc.class_id,sc.class_name,sc.enrollment_year,m.major_id,m.major_name,d.department_id,d.department_name,b.building_id,b.building_name,r.room_id,r.room_no,bd.bed_no FROM accommodation_assignment a JOIN student s ON s.student_id=a.student_id LEFT JOIN student_class sc ON sc.class_id=s.class_id LEFT JOIN major m ON m.major_id=sc.major_id LEFT JOIN department d ON d.department_id=m.department_id JOIN bed bd ON bd.bed_id=a.bed_id JOIN dorm_room r ON r.room_id=bd.room_id JOIN building b ON b.building_id=r.building_id WHERE "+filter+(history?"":" AND a.check_in_date<=CURRENT_DATE() AND (a.check_out_date IS NULL OR a.check_out_date>CURRENT_DATE())")+" ORDER BY a.assignment_id DESC");}
  public Map<String,Object> accommodationStats(CurrentUser u){return accommodationStats(u,LocalDate.now().getYear());}
@@ -52,7 +60,7 @@ public class ManagementService {
  public List<Map<String,Object>> users(CurrentUser u){return users(u,Map.of());}
  public List<Map<String,Object>> users(CurrentUser u,Map<String,String> filters){
   role(u,"ADMIN","DORM_MANAGER");
-  StringBuilder sql=new StringBuilder("SELECT u.user_id,u.login_account,u.student_no,u.real_name,u.gender,u.birth_date,u.employee_no,u.hire_date,u.phone,u.role_code,u.enabled,u.created_at,u.updated_at,sp.department_id,sp.department_name,sp.major_id,sp.major_name,sp.class_id,sp.class_code,sp.class_name,sp.enrollment_year,sp.grade,sp.enrollment_status,ac.building_name current_building,ac.room_no current_room,ac.bed_id current_bed_id,ac.bed_no current_bed,mp.manager_buildings,mp.on_duty manager_on_duty,rp.on_duty,rp.max_active_orders,rp.repairer_buildings,rp.work_types,rp.active_orders FROM v_user_identity u LEFT JOIN v_student_profile sp ON sp.student_id=u.user_id LEFT JOIN v_accommodation_current ac ON ac.student_id=u.user_id LEFT JOIN v_dorm_manager_profile mp ON mp.manager_user_id=u.user_id LEFT JOIN v_repairer_profile rp ON rp.repairer_user_id=u.user_id WHERE 1=1");
+  StringBuilder sql=new StringBuilder("SELECT u.user_id,u.login_account,u.student_no,u.real_name,u.gender,u.birth_date,u.employee_no,u.hire_date,u.phone,u.role_code,u.enabled,u.created_at,u.updated_at,sp.department_id,sp.department_name,sp.major_id,sp.major_name,sp.class_id,sp.class_code,sp.class_name,sp.enrollment_year,sp.grade,sp.enrollment_status,ac.building_name current_building,ac.room_no current_room,ac.bed_id current_bed_id,ac.bed_no current_bed,mp.manager_buildings,mp.on_duty manager_on_duty,rp.on_duty,rp.max_active_orders,rp.repairer_buildings,rp.work_types,CASE WHEN rp.repairer_user_id IS NOT NULL THEN ("+ACTIVE_REPAIR_COUNT+"rp.repairer_user_id) END active_orders FROM v_user_identity u LEFT JOIN v_student_profile sp ON sp.student_id=u.user_id LEFT JOIN v_accommodation_current ac ON ac.student_id=u.user_id LEFT JOIN v_dorm_manager_profile mp ON mp.manager_user_id=u.user_id LEFT JOIN v_repairer_profile rp ON rp.repairer_user_id=u.user_id WHERE 1=1");
   List<Object> args=new ArrayList<>();
   if(u.role().equals("DORM_MANAGER")){sql.append(" AND u.role_code='STUDENT' AND ").append(scope.buildingFilter(u,"ac.building_id"));}
   String roleCode=filters.getOrDefault("roleCode","").trim();
@@ -128,14 +136,14 @@ public class ManagementService {
     result.put("pendingStayCount",db.count("SELECT COUNT(*) FROM stay_application a JOIN manager_building_scope s ON s.building_id=a.building_id WHERE s.manager_user_id=? AND a.current_status IN ('PENDING_REVIEW','UNDER_REVIEW')",userId));
    }
    case "REPAIRER"->{
-    result.putAll(db.one("SELECT * FROM v_repairer_profile WHERE repairer_user_id=?",userId));
+    result.putAll(repairerProfile(userId));
     var profiles=db.rows("SELECT on_duty,max_active_orders FROM repairer_profile WHERE repairer_user_id=?",userId);
     Map<String,Object> profile=new LinkedHashMap<>();profile.put("on_duty",false);profile.put("max_active_orders",null);
     if(!profiles.isEmpty())profile.putAll(profiles.get(0));
     result.put("profile",profile);
     result.put("workTypes",db.rows("SELECT w.work_type_id,w.work_type_code,w.work_type_name FROM repairer_work_type rw JOIN repair_work_type w ON w.work_type_id=rw.work_type_id WHERE rw.repairer_user_id=? ORDER BY w.work_type_name",userId));
     result.put("buildings",db.rows("SELECT b.building_id,b.building_code,b.building_name FROM repairer_building_scope s JOIN building b ON b.building_id=s.building_id WHERE s.repairer_user_id=? ORDER BY b.building_code",userId));
-    result.put("repairSummary",db.one("SELECT COUNT(DISTINCT ro.order_id) total,SUM(ro.current_status IN ('PENDING_ACCEPT','ACCEPTED','DELAYED')) active,COUNT(DISTINCT ev.order_id) evaluated,AVG(ev.score) average_score FROM repair_dispatch rd JOIN repair_order ro ON ro.order_id=rd.order_id LEFT JOIN repair_evaluation ev ON ev.order_id=ro.order_id WHERE rd.repairer_user_id=?",userId));
+    result.put("repairSummary",db.one("SELECT COUNT(DISTINCT ro.order_id) total,? active,COUNT(DISTINCT ev.order_id) evaluated,AVG(ev.score) average_score FROM repair_dispatch rd JOIN repair_order ro ON ro.order_id=rd.order_id LEFT JOIN repair_evaluation ev ON ev.order_id=ro.order_id WHERE rd.repairer_user_id=?",result.get("active_orders"),userId));
     result.put("repairs",db.rows("SELECT ro.order_id,ro.order_no,ro.title,ro.current_status,ro.created_at,rd.dispatch_status,ev.score,ev.comment FROM repair_dispatch rd JOIN repair_order ro ON ro.order_id=rd.order_id LEFT JOIN repair_evaluation ev ON ev.order_id=ro.order_id WHERE rd.repairer_user_id=? ORDER BY rd.dispatch_id DESC LIMIT 30",userId));
    }
    case "ADMIN"->result.putAll(db.one("SELECT * FROM v_system_admin_profile WHERE admin_user_id=?",userId));
@@ -143,12 +151,17 @@ public class ManagementService {
   }
   return result;
  }
+ private Map<String,Object> repairerProfile(long worker){
+  var profile=db.one("SELECT * FROM v_repairer_profile WHERE repairer_user_id=?",worker);
+  profile.put("active_orders",db.count(ACTIVE_REPAIR_COUNT+"?",worker));
+  return profile;
+ }
  public Map<String,Object> profile(CurrentUser u){
   var result=new LinkedHashMap<>(db.one("SELECT user_id,login_account,real_name,phone,role_code,enabled,created_at,updated_at,student_no,gender,birth_date,employee_no,hire_date,enrollment_status FROM v_user_identity WHERE user_id=?",u.id()));
   switch(u.role()){
    case "STUDENT"->result.putAll(db.one("SELECT * FROM v_student_profile WHERE student_id=?",u.id()));
    case "DORM_MANAGER"->result.putAll(db.one("SELECT * FROM v_dorm_manager_profile WHERE manager_user_id=?",u.id()));
-   case "REPAIRER"->result.putAll(db.one("SELECT * FROM v_repairer_profile WHERE repairer_user_id=?",u.id()));
+   case "REPAIRER"->result.putAll(repairerProfile(u.id()));
    case "ADMIN"->result.putAll(db.one("SELECT * FROM v_system_admin_profile WHERE admin_user_id=?",u.id()));
    default->throw BizException.forbidden();
   }
@@ -177,9 +190,10 @@ public class ManagementService {
   db.log(u.id(),"auth","profile",u.id());
  }
  @Transactional public void password(CurrentUser u,Map<String,Object>b){String old=required(b,"oldPassword"),next=required(b,"newPassword");require(next.length()>=6&&next.length()<=100,"密码长度必须为6到100位");String table=identityTable(u.role()),key=identityKey(u.role());require(db.count("SELECT COUNT(*) FROM "+table+" WHERE "+key+"=? AND password_hash=?",u.id(),AuthService.sha256(old))==1,"原密码错误");db.update("UPDATE "+table+" SET password_hash=? WHERE "+key+"=?",AuthService.sha256(next),u.id());db.log(u.id(),"auth","password",u.id());}
-  @Transactional public long saveUser(CurrentUser u,Long userId,Map<String,Object>b){
+  @Transactional(isolation=Isolation.READ_COMMITTED) public long saveUser(CurrentUser u,Long userId,Map<String,Object>b){
    role(u,"ADMIN");
    String roleCode=required(b,"roleCode");
+   if("REPAIRER".equals(roleCode))repair.lockDispatchQueue();
    require(Set.of("STUDENT","DORM_MANAGER","REPAIRER","ADMIN").contains(roleCode),"角色无效");
    String name=required(b,"realName"),studentNo=roleCode.equals("STUDENT")?text(b,"studentNo"):null;
    String employeeNo=roleCode.equals("STUDENT")?"":text(b,"employeeNo"),gender=text(b,"gender");
@@ -411,8 +425,45 @@ public class ManagementService {
   }
   db.log(u.id(),"student",resourceId==null?"academic_create":"academic_update",result);return result;
  }
- public Map<String,Object> config(CurrentUser u){role(u,"ADMIN");var workers=db.rows("SELECT repairer_user_id,employee_no,repairer_name real_name,on_duty,max_active_orders,(SELECT COUNT(*) FROM sys_user su WHERE su.user_id=v.repairer_user_id AND su.enabled=1 AND su.role_code='REPAIRER')>0 has_account,v.enabled=1 account_enabled,(SELECT GROUP_CONCAT(t.work_type_name ORDER BY t.work_type_id SEPARATOR '、') FROM repairer_work_type wt JOIN repair_work_type t ON t.work_type_id=wt.work_type_id WHERE wt.repairer_user_id=v.repairer_user_id) work_type_names,(SELECT GROUP_CONCAT(b.building_name ORDER BY b.building_id SEPARATOR '、') FROM repairer_building_scope s JOIN building b ON b.building_id=s.building_id WHERE s.repairer_user_id=v.repairer_user_id) building_names FROM v_repairer_profile v ORDER BY v.repairer_user_id");for(var w:workers){w.put("workTypeIds",db.rows("SELECT work_type_id FROM repairer_work_type WHERE repairer_user_id=?",w.get("repairer_user_id")).stream().map(x->x.get("work_type_id")).toList());w.put("buildingIds",db.rows("SELECT building_id FROM repairer_building_scope WHERE repairer_user_id=?",w.get("repairer_user_id")).stream().map(x->x.get("building_id")).toList());}return Map.of("rule",db.one("SELECT * FROM repair_rule ORDER BY rule_id DESC LIMIT 1"),"workers",workers,"categories",db.rows("SELECT * FROM fault_category"),"workTypes",db.rows("SELECT * FROM repair_work_type"));}
- @Transactional public void saveRule(CurrentUser u,Map<String,Object>b){role(u,"ADMIN");for(String key:List.of("accept_minutes","normal_minutes","urgent_minutes","confirm_days","edit_days"))require(id(b.get(key))>0,"时限必须大于0");long confirmDays=id(b.get("confirm_days")),editDays=id(b.get("edit_days"));Object max=text(b,"max_rework_count").isBlank()?null:id(b.get("max_rework_count"));require(max==null||id(max)>=0,"重修次数不能小于0");long n=db.insert("INSERT INTO repair_rule(accept_minutes,normal_minutes,urgent_minutes,confirm_days,edit_days,max_rework_count) VALUES(?,?,?,?,?,?)",id(b.get("accept_minutes")),id(b.get("normal_minutes")),id(b.get("urgent_minutes")),confirmDays,editDays,max);db.log(u.id(),"repair","rule_version",n);}
+ public Map<String,Object> config(CurrentUser u){
+  role(u,"ADMIN");
+  var workers=db.rows("SELECT repairer_user_id,employee_no,repairer_name real_name,on_duty,max_active_orders,(SELECT COUNT(*) FROM v_user_identity su WHERE su.user_id=v.repairer_user_id AND su.enabled=1 AND su.role_code='REPAIRER')>0 has_account,v.enabled=1 account_enabled,(SELECT GROUP_CONCAT(t.work_type_name ORDER BY t.work_type_id SEPARATOR '、') FROM repairer_work_type wt JOIN repair_work_type t ON t.work_type_id=wt.work_type_id WHERE wt.repairer_user_id=v.repairer_user_id) work_type_names,(SELECT GROUP_CONCAT(b.building_name ORDER BY b.building_id SEPARATOR '、') FROM repairer_building_scope s JOIN building b ON b.building_id=s.building_id WHERE s.repairer_user_id=v.repairer_user_id) building_names FROM v_repairer_profile v ORDER BY v.repairer_user_id");
+  for(var w:workers){w.put("workTypeIds",db.rows("SELECT work_type_id FROM repairer_work_type WHERE repairer_user_id=?",w.get("repairer_user_id")).stream().map(x->x.get("work_type_id")).toList());w.put("buildingIds",db.rows("SELECT building_id FROM repairer_building_scope WHERE repairer_user_id=?",w.get("repairer_user_id")).stream().map(x->x.get("building_id")).toList());}
+  var rule=db.one("SELECT * FROM repair_rule ORDER BY rule_id DESC LIMIT 1");long ruleId=id(rule.get("rule_id"));
+  Map<String,Object> result=new LinkedHashMap<>();result.put("rule",rule);result.put("workers",workers);result.put("categories",db.rows("SELECT * FROM fault_category"));result.put("workTypes",db.rows("SELECT * FROM repair_work_type"));
+  result.put("workPeriods",db.rows("SELECT day_type,segment_code,start_time,end_time,enabled FROM repair_rule_work_period WHERE rule_id=? ORDER BY FIELD(day_type,'DAILY','WEEKEND','HOLIDAY'),FIELD(segment_code,'MORNING','AFTERNOON','EVENING')",ruleId));
+  result.put("calendarExceptions",db.rows("SELECT calendar_date,day_type,description FROM repair_calendar_exception_rule WHERE rule_id=? AND calendar_date>=CURRENT_DATE() ORDER BY calendar_date LIMIT 90",ruleId));return result;
+ }
+ @Transactional public void saveRule(CurrentUser u,Map<String,Object>b){
+  role(u,"ADMIN");for(String key:List.of("accept_minutes","normal_minutes","urgent_minutes","confirm_days","edit_days"))require(id(b.get(key))>0,"时限必须大于0");
+  long reviewMinutes=b.containsKey("review_minutes")?id(b.get("review_minutes")):120,nearMinutes=b.containsKey("near_minutes")?id(b.get("near_minutes")):30,escalationMinutes=b.containsKey("review_escalation_minutes")?id(b.get("review_escalation_minutes")):15,repeatMinutes=b.containsKey("reminder_repeat_minutes")?id(b.get("reminder_repeat_minutes")):15,manualReminderMinutes=b.containsKey("manual_reminder_minutes")?id(b.get("manual_reminder_minutes")):30;
+  require(reviewMinutes>0,"审核时限必须大于0");require(nearMinutes>0&&nearMinutes<reviewMinutes,"临近提醒时间必须大于0且小于审核时限");require(escalationMinutes>0&&escalationMinutes<=1440,"逾期升级时间需在1到1440分钟之间");require(repeatMinutes>0&&repeatMinutes<=1440,"重复提醒间隔需在1到1440分钟之间");require(manualReminderMinutes>0&&manualReminderMinutes<=1440,"待人工提醒间隔需在1到1440分钟之间");
+  long confirmDays=id(b.get("confirm_days")),editDays=id(b.get("edit_days"));Object max=text(b,"max_rework_count").isBlank()?null:id(b.get("max_rework_count"));require(max==null||id(max)>=0,"重修次数不能小于0");
+  long previousRule=id(db.one("SELECT rule_id FROM repair_rule ORDER BY rule_id DESC LIMIT 1").get("rule_id"));List<Map<String,Object>> periods=b.get("workPeriods") instanceof List<?>?validateWorkPeriods(b.get("workPeriods")):db.rows("SELECT day_type,segment_code,start_time,end_time,enabled FROM repair_rule_work_period WHERE rule_id=?",previousRule);
+  validateWorkPeriods(periods);
+  long n=db.insert("INSERT INTO repair_rule(accept_minutes,normal_minutes,urgent_minutes,confirm_days,edit_days,max_rework_count,review_minutes,near_minutes,review_escalation_minutes,reminder_repeat_minutes,manual_reminder_minutes) VALUES(?,?,?,?,?,?,?,?,?,?,?)",id(b.get("accept_minutes")),id(b.get("normal_minutes")),id(b.get("urgent_minutes")),confirmDays,editDays,max,reviewMinutes,nearMinutes,escalationMinutes,repeatMinutes,manualReminderMinutes);
+  var prior=db.one("SELECT * FROM repair_rule WHERE rule_id=?",previousRule);
+  for(String column:List.of("no_match_minutes","capacity_wait_minutes","failed_dispatch_minutes","overdue_repair_minutes","admin_coordination_minutes")){
+   long minutes=id(b.getOrDefault(column,prior.get(column)));
+   require(minutes>0&&minutes<=10080,"人工跟进时限须在1至10080分钟之间");
+   db.update("UPDATE repair_rule SET "+column+"=? WHERE rule_id=?",minutes,n);
+  }
+  String phone=Objects.toString(b.getOrDefault("duty_phone",prior.get("duty_phone")),"").trim();
+  require(phone.isEmpty()||phone.matches("[0-9+() -]{5,32}"),"请输入有效的学校值班电话");
+  db.update("UPDATE repair_rule SET duty_phone=? WHERE rule_id=?",phone,n);
+  for(var period:periods)db.update("INSERT INTO repair_rule_work_period(rule_id,day_type,segment_code,start_time,end_time,enabled) VALUES(?,?,?,?,?,?)",n,period.get("day_type"),period.get("segment_code"),period.get("start_time"),period.get("end_time"),period.get("enabled"));
+  db.update("INSERT INTO repair_calendar_exception_rule(rule_id,calendar_date,day_type,description,created_by,created_at,updated_at) SELECT ?,calendar_date,day_type,description,created_by,created_at,updated_at FROM repair_calendar_exception_rule WHERE rule_id=?",n,previousRule);
+  db.log(u.id(),"repair","rule_version",n);
+ }
+ private List<Map<String,Object>> validateWorkPeriods(Object raw){
+  require(raw instanceof List<?> rows,"工作时段格式无效");Map<String,List<Map<String,Object>>> grouped=new HashMap<>();List<Map<String,Object>> normalized=new ArrayList<>();Set<String> dayTypes=Set.of("DAILY","WEEKEND","HOLIDAY"),segments=Set.of("MORNING","AFTERNOON","EVENING");
+  for(Object item:(List<?>)raw){require(item instanceof Map<?,?>,"工作时段格式无效");Map<?,?> row=(Map<?,?>)item;String day=Objects.toString(row.get("day_type"),Objects.toString(row.get("dayType"),"")),segment=Objects.toString(row.get("segment_code"),Objects.toString(row.get("segmentCode"),""));require(dayTypes.contains(day)&&segments.contains(segment),"工作日类型或时段名称无效");java.time.LocalTime start=parseWorkTime(row.get("start_time")!=null?row.get("start_time"):row.get("startTime")),end=parseWorkTime(row.get("end_time")!=null?row.get("end_time"):row.get("endTime"));require(start.isBefore(end),"工作时段结束时间必须晚于开始时间");Object enabledValue=row.get("enabled");boolean enabled=enabledValue==null||Boolean.TRUE.equals(enabledValue)||Set.of("1","true").contains(Objects.toString(enabledValue).toLowerCase(Locale.ROOT));Map<String,Object> value=new LinkedHashMap<>();value.put("day_type",day);value.put("segment_code",segment);value.put("start_time",start);value.put("end_time",end);value.put("enabled",enabled?1:0);normalized.add(value);if(enabled)grouped.computeIfAbsent(day,k->new ArrayList<>()).add(value);}
+  for(String day:dayTypes){List<Map<String,Object>> rows=grouped.getOrDefault(day,List.of());require(rows.stream().map(x->x.get("segment_code")).distinct().count()==3,"日常、周末和节假日都必须分别配置上午、下午、晚上");require(!rows.isEmpty(),"日常、周末和节假日都至少启用一个工作时段");rows=new ArrayList<>(rows);rows.sort(Comparator.comparing(x->(java.time.LocalTime)x.get("start_time")));for(int i=1;i<rows.size();i++)require(!((java.time.LocalTime)rows.get(i).get("start_time")).isBefore((java.time.LocalTime)rows.get(i-1).get("end_time")),"同一日历类型的工作时段不能重叠");}
+  require(normalized.stream().map(x->x.get("day_type")+":"+x.get("segment_code")).distinct().count()==normalized.size(),"同一工作日类型不能重复配置同一时段");return normalized;
+ }
+ private java.time.LocalTime parseWorkTime(Object value){try{return java.time.LocalTime.parse(Objects.toString(value,""));}catch(Exception e){throw new BizException(400,"工作时段时间格式无效，请使用 HH:mm");}}
+ @Transactional public void saveCalendarException(CurrentUser u,Map<String,Object>b){role(u,"ADMIN");java.time.LocalDate date=Input.date(b.get("calendarDate"));require(!date.isBefore(java.time.LocalDate.now()),"不能修改已经过去的工作日历");String type=required(b,"dayType");require(Set.of("DAILY","WEEKEND","HOLIDAY").contains(type),"日历类型无效");String description=required(b,"description");long ruleId=id(db.one("SELECT rule_id FROM repair_rule ORDER BY rule_id DESC LIMIT 1").get("rule_id"));db.update("INSERT INTO repair_calendar_exception_rule(rule_id,calendar_date,day_type,description,created_by) VALUES(?,?,?,?,?) ON DUPLICATE KEY UPDATE day_type=VALUES(day_type),description=VALUES(description),created_by=VALUES(created_by)",ruleId,date,type,description,u.id());db.log(u.id(),"repair","calendar_exception",date.toEpochDay());}
+ @Transactional public void deleteCalendarException(CurrentUser u,String dateValue){role(u,"ADMIN");java.time.LocalDate date=Input.date(dateValue);require(!date.isBefore(java.time.LocalDate.now()),"不能修改已经过去的工作日历");long ruleId=id(db.one("SELECT rule_id FROM repair_rule ORDER BY rule_id DESC LIMIT 1").get("rule_id"));db.update("DELETE FROM repair_calendar_exception_rule WHERE rule_id=? AND calendar_date=?",ruleId,date);db.log(u.id(),"repair","calendar_exception_delete",date.toEpochDay());}
   @Transactional public void managerScope(CurrentUser u,long manager,Map<String,Object>b){
    role(u,"ADMIN");db.one("SELECT manager_user_id FROM dorm_manager_profile WHERE manager_user_id=? FOR UPDATE",manager);
    String raw=text(b,"buildingId").trim();Long building=raw.isEmpty()?null:id(raw);
@@ -424,10 +475,29 @@ public class ManagementService {
    if(building!=null)db.update("INSERT INTO manager_building_scope(manager_user_id,building_id) VALUES(?,?)",manager,building);
    db.log(u.id(),"dorm","manager_scope",manager);
   }
- @Transactional public void worker(CurrentUser u,long worker,Map<String,Object>b){role(u,"ADMIN");db.one("SELECT repairer_user_id FROM repairer_profile WHERE repairer_user_id=? FOR UPDATE",worker);Object max=text(b,"maxActiveOrders").isBlank()?null:id(b.get("maxActiveOrders"));require(max==null||id(max)>0,"最大在办数必须大于0");db.update("UPDATE repairer_profile SET on_duty=?,max_active_orders=? WHERE repairer_user_id=?",flag(b,"onDuty"),max,worker);db.update("DELETE FROM repairer_work_type WHERE repairer_user_id=?",worker);db.update("DELETE FROM repairer_building_scope WHERE repairer_user_id=?",worker);for(Object v:(b.get("workTypeIds") instanceof List<?> a?a:List.of()))db.update("INSERT INTO repairer_work_type(repairer_user_id,work_type_id) VALUES(?,?)",worker,id(v));for(Object v:(b.get("buildingIds") instanceof List<?> a?a:List.of()))db.update("INSERT INTO repairer_building_scope(repairer_user_id,building_id) VALUES(?,?)",worker,id(v));db.log(u.id(),"repair","worker_scope",worker);}
+ private Map<String,Object> workerScope(long worker){
+  return db.one("SELECT repairer_buildings,work_types FROM v_repairer_profile WHERE repairer_user_id=?",worker);
+ }
+ @Transactional(isolation=Isolation.READ_COMMITTED) public void worker(CurrentUser u,long worker,Map<String,Object>b){
+  role(u,"ADMIN");
+  repair.lockDispatchQueue();
+  db.one("SELECT repairer_user_id FROM repairer_profile WHERE repairer_user_id=? FOR UPDATE",worker);
+  var before=workerScope(worker);
+  Object max=text(b,"maxActiveOrders").isBlank()?null:id(b.get("maxActiveOrders"));require(max==null||id(max)>0,"最大在办数必须大于0");db.update("UPDATE repairer_profile SET on_duty=?,max_active_orders=? WHERE repairer_user_id=?",flag(b,"onDuty"),max,worker);db.update("DELETE FROM repairer_work_type WHERE repairer_user_id=?",worker);db.update("DELETE FROM repairer_building_scope WHERE repairer_user_id=?",worker);for(Object v:(b.get("workTypeIds") instanceof List<?> a?a:List.of()))db.update("INSERT INTO repairer_work_type(repairer_user_id,work_type_id) VALUES(?,?)",worker,id(v));for(Object v:(b.get("buildingIds") instanceof List<?> a?a:List.of()))db.update("INSERT INTO repairer_building_scope(repairer_user_id,building_id) VALUES(?,?)",worker,id(v));db.log(u.id(),"repair","worker_scope",worker);
+  var after=workerScope(worker);
+  var changes=new ArrayList<String>();
+  for(String field:List.of("repairer_buildings","work_types")){
+   if(!Objects.equals(before.get(field),after.get(field))){
+    String label=field.equals("work_types")?"负责工种":"负责楼栋";
+    changes.add(label+"由「"+Objects.toString(before.get(field),"未配置")+"」调整为「"+Objects.toString(after.get(field),"未配置")+"」");
+   }
+  }
+   if(!changes.isEmpty())notice.sendFrom(u,List.of(worker),"维修负责范围已调整",String.join("。",changes)+"。");
+   repair.autoDispatchQueued();
+ }
  @Transactional public void dictionary(CurrentUser u,String type,Long n,Map<String,Object>b){role(u,"ADMIN");if(type.equals("work-types")){if(n==null)db.update("INSERT INTO repair_work_type(work_type_code,work_type_name) VALUES(?,?)",required(b,"code"),required(b,"name"));else db.update("UPDATE repair_work_type SET work_type_name=?,enabled=? WHERE work_type_id=?",required(b,"name"),flag(b,"enabled"),n);}else if(type.equals("categories")){if(n==null)db.update("INSERT INTO fault_category(work_type_id,category_name) VALUES(?,?)",id(b.get("workTypeId")),required(b,"name"));else db.update("UPDATE fault_category SET category_name=?,work_type_id=?,enabled=? WHERE category_id=?",required(b,"name"),id(b.get("workTypeId")),flag(b,"enabled"),n);}else throw new BizException(404,"未知字典");db.log(u.id(),"repair",type,n==null?0:n);}
  @Transactional public void deleteDictionary(CurrentUser u,String type,long id){role(u,"ADMIN");if(type.equals("work-types")){db.one("SELECT work_type_id FROM repair_work_type WHERE work_type_id=? FOR UPDATE",id);require(db.count("SELECT COUNT(*) FROM fault_category WHERE work_type_id=?",id)==0&&db.count("SELECT COUNT(*) FROM repairer_work_type WHERE work_type_id=?",id)==0,"工种仍被故障分类或维修人员使用，不能删除");db.update("DELETE FROM repair_work_type WHERE work_type_id=?",id);}else if(type.equals("categories")){db.one("SELECT category_id FROM fault_category WHERE category_id=? FOR UPDATE",id);require(db.count("SELECT COUNT(*) FROM repair_order WHERE category_id=?",id)==0&&db.count("SELECT COUNT(*) FROM repair_submission_version WHERE category_id=?",id)==0,"故障分类已被报修工单使用，不能删除");db.update("DELETE FROM fault_category WHERE category_id=?",id);}else throw new BizException(404,"未知字典");db.log(u.id(),"repair",type+"_delete",id);}
  public List<Map<String,Object>> logs(CurrentUser u,Map<String,String> filters){role(u,"ADMIN");StringBuilder sql=new StringBuilder("SELECT l.*,u.real_name,u.role_code,CASE u.role_code WHEN 'STUDENT' THEN '学生' WHEN 'DORM_MANAGER' THEN '宿管' WHEN 'REPAIRER' THEN '维修人员' WHEN 'ADMIN' THEN '系统管理员' ELSE '未知' END role_label,CASE l.module WHEN 'auth' THEN '认证' WHEN 'dorm' THEN '宿舍管理' WHEN 'notice' THEN '通知' WHEN 'repair' THEN '报修' WHEN 'stay' THEN '留宿' WHEN 'system' THEN '系统管理' ELSE l.module END module_label FROM operation_log l LEFT JOIN v_user_identity u ON u.user_id=l.operator_user_id WHERE 1=1");List<Object> args=new ArrayList<>();addLike(sql,args,"u.real_name",filters.get("operator"));String module=Objects.toString(filters.get("module"),"").trim();if(!module.isEmpty()){sql.append(" AND l.module=?");args.add(module);}String roleCode=Objects.toString(filters.get("role"),"").trim();if(!roleCode.isEmpty()){require(Set.of("STUDENT","DORM_MANAGER","REPAIRER","ADMIN").contains(roleCode),"操作角色无效");sql.append(" AND u.role_code=?");args.add(roleCode);}String from=Objects.toString(filters.get("from"),"").trim(),to=Objects.toString(filters.get("to"),"").trim();if(!from.isEmpty()){sql.append(" AND l.occurred_at>=?");args.add(from+" 00:00:00");}if(!to.isEmpty()){sql.append(" AND l.occurred_at<DATE_ADD(?,INTERVAL 1 DAY)");args.add(to);}sql.append(" ORDER BY l.log_id DESC LIMIT 500");return db.rows(sql.toString(),args.toArray());}
  @Transactional public void deleteLogs(CurrentUser u,List<Long> ids){role(u,"ADMIN");require(!ids.isEmpty()&&ids.size()<=500&&new HashSet<>(ids).size()==ids.size(),"请选择最多500条不同的操作日志");for(long id:ids)db.one("SELECT log_id FROM operation_log WHERE log_id=? FOR UPDATE",id);String placeholders=String.join(",",Collections.nCopies(ids.size(),"?"));db.update("DELETE FROM operation_log WHERE log_id IN ("+placeholders+")",ids.toArray());db.log(u.id(),"system","delete_operation_logs",ids.size());}
- @Transactional public void importRows(CurrentUser u,String type,List<Map<String,Object>>rows){role(u,"ADMIN");require(!rows.isEmpty()&&rows.size()<=1000,"单次导入1到1000条");for(int i=0;i<rows.size();i++){try{switch(type){case "users":saveUser(u,null,rows.get(i));break;case "assignments":assign(u,rows.get(i));break;case "buildings":case "rooms":case "beds":resource(u,type,null,rows.get(i));break;default:throw new BizException(400,"不支持该导入类型");}}catch(RuntimeException e){throw new BizException(400,"第"+(i+1)+"条导入失败，整批未保存："+e.getMessage());}}}
+ @Transactional(isolation=Isolation.READ_COMMITTED) public void importRows(CurrentUser u,String type,List<Map<String,Object>>rows){role(u,"ADMIN");require(!rows.isEmpty()&&rows.size()<=1000,"单次导入1到1000条");for(int i=0;i<rows.size();i++){try{switch(type){case "users":saveUser(u,null,rows.get(i));break;case "assignments":assign(u,rows.get(i));break;case "buildings":case "rooms":case "beds":resource(u,type,null,rows.get(i));break;default:throw new BizException(400,"不支持该导入类型");}}catch(RuntimeException e){throw new BizException(400,"第"+(i+1)+"条导入失败，整批未保存："+e.getMessage());}}}
 }

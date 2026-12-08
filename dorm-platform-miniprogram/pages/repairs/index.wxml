@@ -8,15 +8,32 @@
     <button wx:if="{{role==='STUDENT'}}" class="primary compact-button" bindtap="create">新建</button>
   </view>
 
-  <view class="sticky-filter">
-    <view class="tabs">
-      <view wx:for="{{tabs}}" wx:key="key" class="tab {{item.selected?'active':''}}" data-tab="{{item.key}}" bindtap="chooseTab">
-        {{item.label}}<text class="tab-count">{{item.count}}</text>
+  <view class="repair-queue-controls">
+    <view class="status-groups">
+      <view wx:for="{{tabGroups}}" wx:for-item="group" wx:key="key" class="status-group">
+        <text class="status-group-title">{{group.label}}</text>
+        <view class="status-tabs">
+          <view wx:for="{{group.tabs}}" wx:for-item="statusTab" wx:key="key" class="status-tab {{statusTab.selected?'active':''}}" data-tab="{{statusTab.key}}" bindtap="chooseTab">
+            {{statusTab.label}}<text class="tab-count">{{statusTab.count}}</text>
+          </view>
+        </view>
       </view>
     </view>
-    <view class="filter-bar list-search">
-      <input class="filter-input" value="{{filters.keyword}}" bindinput="keyword" placeholder="按工单号查询" confirm-type="search" bindconfirm="search"/>
-      <button class="outline filter-action" bindtap="search">查询</button>
+    <view class="active-queue-title">
+      <text class="active-queue-group">{{activeGroup}}</text>
+      <text class="active-queue-status">{{activeStatus}}</text>
+    </view>
+    <view class="repair-filter-grid">
+      <view class="filter-field filter-keyword">
+        <text class="filter-label">工单号 / 标题</text>
+        <input class="filter-input" value="{{filters.keyword}}" bindinput="keyword" placeholder="输入工单号或故障标题" confirm-type="search" bindconfirm="search"/>
+      </view>
+      <picker wx:for="{{filterFields}}" wx:for-item="filter" wx:key="key" mode="selector" range="{{filter.options}}" value="{{filter.selectedIndex}}" range-key="label" data-key="{{filter.key}}" bindchange="changeFilter">
+        <view class="filter-picker"><text class="filter-label">{{filter.label}}</text><text class="filter-value">{{filter.selectedLabel}} <text class="picker-arrow">⌄</text></text></view>
+      </picker>
+      <view class="filter-buttons">
+        <button class="outline" bindtap="reset">重置筛选</button>
+      </view>
     </view>
   </view>
 
@@ -27,27 +44,39 @@
   <block wx:else>
     <text class="list-summary">共 {{items.length}} 条 · 第 {{page}} / {{pageCount}} 页</text>
     <view class="record-list">
-      <view wx:for="{{pageItems}}" wx:key="order_id" class="record-card" data-id="{{item.order_id}}" bindtap="detail">
+      <view wx:for="{{pageItems}}" wx:key="order_id" class="record-card">
         <view class="record-head">
-          <text class="record-title">{{item.title}}</text>
+          <text class="record-no">{{item.orderNoLabel}}</text>
           <text class="tag {{item.statusTone}}">{{item.statusLabel}}</text>
-          <text wx:if="{{item.urgentLabel}}" class="tag tag-danger">{{item.urgentLabel}}</text>
         </view>
-        <text class="record-meta">{{item.orderNoLabel}} · {{item.categoryLabel}}</text>
-        <text wx:if="{{role!=='STUDENT'}}" class="record-meta">{{item.positionLabel}} · {{item.studentLabel}}</text>
-        <text wx:if="{{role==='STUDENT' && item.repairer_name}}" class="record-meta">维修人员：{{item.repairerLabel}}</text>
-        <text wx:if="{{role==='REPAIRER' && item.deadlineLabel}}" class="record-meta">{{item.deadlineLabel}}</text>
-        <text wx:if="{{role==='REPAIRER' && !item.deadlineLabel && item.acceptDeadlineLabel}}" class="record-meta">{{item.acceptDeadlineLabel}}</text>
-        <text wx:if="{{item.confirmHint}}" class="record-note">{{item.confirmHint}}</text>
-        <text wx:if="{{item.acceptHint}}" class="record-note">{{item.acceptHint}}</text>
-        <text wx:if="{{item.delayHint}}" class="record-note">{{item.delayHint}}</text>
-        <text wx:if="{{item.dispatchHint}}" class="record-note">{{item.dispatchHint}}</text>
+        <text class="record-title">{{item.title}}</text>
+        <text wx:if="{{role!=='STUDENT'}}" class="record-meta">{{item.studentLabel}} · {{item.positionLabel}}</text>
+        <text wx:if="{{role==='STUDENT'}}" class="record-meta">{{item.categoryLabel}} · {{item.positionLabel}}</text>
+        <view class="classification-row">
+          <text class="tag {{item.urgentLabel?'tag-danger':'tag-neutral'}}">{{item.urgentLabel || '普通'}}</text>
+          <text class="tag {{item.rework?'tag-warning':'tag-neutral'}}">{{item.repairKindLabel}}</text>
+          <text wx:if="{{item.delayClassLabel}}" class="tag tag-info">{{item.delayClassLabel}}</text>
+        </view>
+        <view class="progress-block">
+          <text wx:if="{{item.showProgressTitle}}" class="progress-title {{item.review_overdue?'is-overdue':''}}">{{item.progressTitle}}</text>
+          <text class="progress-detail">{{item.progressDetail}}</text>
+          <text wx:if="{{item.repairer_name}}" class="progress-detail">当前维修人员：{{item.repairerLabel}}</text>
+          <text wx:if="{{item.dispatchHint}}" class="progress-detail">{{item.dispatchHint}}</text>
+          <text wx:if="{{item.confirmHint}}" class="progress-detail">{{item.confirmHint}}</text>
+          <text wx:if="{{item.acceptHint}}" class="progress-detail">{{item.acceptHint}}</text>
+        </view>
+        <view wx:if="{{item.deadlineLines.length}}" class="deadline-block">
+          <text wx:for="{{item.deadlineLines}}" wx:for-item="line" wx:key="index" class="deadline-line {{line.tone==='OVERDUE'?'is-overdue':line.tone==='NEAR'?'is-near':''}}">{{line.text}}</text>
+        </view>
         <view class="record-foot">
           <view class="record-foot-left">
             <text wx:if="{{item.scoreLabel}}" class="score-chip">★ {{item.scoreLabel}}</text>
             <text class="record-time">更新于 {{item.timeLabel}}</text>
           </view>
-          <text class="record-more">查看详情 ›</text>
+          <view class="record-actions">
+            <button wx:if="{{item.reminderPath}}" class="outline record-action" data-id="{{item.order_id}}" data-path="{{item.reminderPath}}" bindtap="remind">{{item.operationLabel}}</button>
+            <button class="outline record-action" data-id="{{item.order_id}}" data-mode="{{item.operationMode}}" bindtap="detail">{{item.reminderPath?'查看详情':item.operationLabel}}</button>
+          </view>
         </view>
       </view>
     </view>

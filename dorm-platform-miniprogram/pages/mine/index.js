@@ -10,6 +10,7 @@ Page({
     role: '',
     roleLabel: '',
     profile: {},
+    notifications: {},
     rows: [],
     editing: false,
     form: {},
@@ -34,10 +35,11 @@ Page({
   async load() {
     this.setData({ loading: true });
     try {
-      const profile = await request('/profile');
+      const [profile, notifications] = await Promise.all([request('/profile'), request('/notifications/preferences')]);
       const genderIndex = Math.max(0, ['MALE', 'FEMALE'].indexOf(profile.gender) + 1);
       this.setData({
         profile,
+        notifications,
         rows: this.buildRows(profile),
         form: { phone: profile.phone || '', gender: profile.gender || '', birthDate: profile.birth_date || '' },
         genderIndex
@@ -126,6 +128,34 @@ Page({
     } catch (error) {
       showError(error);
     }
+  },
+  async toggleSms() {
+    try {
+      const notifications = await request('/notifications/preferences', { method: 'PUT', data: { smsEnabled: !this.data.notifications.smsEnabled } });
+      this.setData({ notifications });
+      wx.showToast({ title: notifications.smsEnabled ? '短信提醒已开启' : '短信提醒已关闭' });
+    } catch (error) { showError(error); }
+  },
+  async bindWechat() {
+    if (!this.data.notifications.wechatConfigured) { wx.showToast({ title: '微信通知尚未配置', icon: 'none' }); return; }
+    try {
+      const login = await new Promise((resolve, reject) => wx.login({ success: resolve, fail: reject }));
+      const templateId = this.data.notifications.wechatTemplateId;
+      if (wx.requestSubscribeMessage && templateId) {
+        const setting = await new Promise((resolve, reject) => wx.requestSubscribeMessage({ tmplIds: [templateId], success: resolve, fail: reject }));
+        if (setting[templateId] !== 'accept') { wx.showToast({ title: '未获得订阅授权', icon: 'none' }); return; }
+      }
+      const notifications = await request('/notifications/wechat/authorize', { method: 'POST', data: { code: login.code } });
+      this.setData({ notifications });
+      wx.showToast({ title: '已获得一条订阅额度' });
+    } catch (error) { showError(error); }
+  },
+  async toggleWechat() {
+    try {
+      const notifications = await request('/notifications/preferences', { method: 'PUT', data: { wechatEnabled: !this.data.notifications.wechatEnabled } });
+      this.setData({ notifications });
+      wx.showToast({ title: notifications.wechatEnabled ? '微信订阅已开启' : '微信订阅已关闭' });
+    } catch (error) { showError(error); }
   },
   logout() {
     wx.showModal({

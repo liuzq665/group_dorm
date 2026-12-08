@@ -8,14 +8,15 @@
 // “已完成/已维修”表示维修人员完工但学生尚未确认，与“待确认”含义一致（问题四版、问题九版）。
 const statusLabels = {
   DRAFT: '草稿',
+  WITHDRAWN: '学生已撤回',
   PENDING_EDIT: '待修改',
   PENDING_REVIEW: '待审核',
   UNDER_REVIEW: '审核中',
   PENDING_ASSIGN: '待派单',
-  PENDING_MANUAL: '待人工处理',
+  PENDING_MANUAL: '需人工跟进',
   PENDING_ACCEPT: '待接单',
-  ACCEPTED: '已接单',
-  DELAYED: '维修延期',
+  ACCEPTED: '维修中',
+  DELAYED: '维修中',
   REPAIRED: '待确认',
   CONFIRMED: '已确认',
   APPROVED: '已通过',
@@ -60,8 +61,11 @@ const dispatchStatusLabels = {
   PENDING: '待接单',
   ACCEPTED: '已接单',
   REJECTED: '已拒单',
-  TIMEOUT: '接单超时',
+  TIMEOUT: '超时未处理',
   REPAIR_TIMEOUT: '维修超时',
+  REWORKED: '已接单',
+  RECALLED: '系统已撤回邀请', HANDED_OVER: '已交接',
+  DELAY_EXPIRED: '延期超时',
   REWORK_CLOSED: '重修关闭'
 };
 

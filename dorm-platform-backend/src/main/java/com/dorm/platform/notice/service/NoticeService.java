@@ -12,8 +12,9 @@ import static com.dorm.platform.common.Input.*;
 public class NoticeService {
  private final SqlStore db;
  private final DataScope scope;
+ private final NotificationDeliveryService externalDelivery;
 
- public NoticeService(SqlStore db,DataScope scope){this.db=db;this.scope=scope;}
+ public NoticeService(SqlStore db,DataScope scope,NotificationDeliveryService externalDelivery){this.db=db;this.scope=scope;this.externalDelivery=externalDelivery;}
 
  @Transactional public void send(Collection<Long> users,String title,String content){
   if(users.isEmpty())return;
@@ -22,6 +23,7 @@ public class NoticeService {
    db.update("INSERT IGNORE INTO message_target(message_id,user_id) VALUES(?,?)",message,user);
    db.update("INSERT IGNORE INTO message_receipt(message_id,user_id) VALUES(?,?)",message,user);
   }
+  externalDelivery.enqueue(message,users);
  }
 
  @Transactional public void sendFrom(CurrentUser publisher,Collection<Long> users,String title,String content){
@@ -31,6 +33,7 @@ public class NoticeService {
    db.update("INSERT IGNORE INTO message_target(message_id,user_id) VALUES(?,?)",message,user);
    db.update("INSERT IGNORE INTO message_receipt(message_id,user_id) VALUES(?,?)",message,user);
   }
+  externalDelivery.enqueue(message,users);
  }
 
  @Transactional public void sendFrom(CurrentUser publisher,Collection<Long> users,String title,String content,Collection<Long> buildings,Collection<Long> attachments){
@@ -44,6 +47,7 @@ public class NoticeService {
    db.update("INSERT IGNORE INTO message_target(message_id,user_id) VALUES(?,?)",message,user);
    db.update("INSERT IGNORE INTO message_receipt(message_id,user_id) VALUES(?,?)",message,user);
   }
+  externalDelivery.enqueue(message,users);
  }
 
  public void admins(String title,String content){
@@ -59,6 +63,7 @@ public class NoticeService {
    db.update("INSERT IGNORE INTO message_target(message_id,user_id) VALUES(?,?)",message,user);
    db.update("INSERT IGNORE INTO message_receipt(message_id,user_id) VALUES(?,?)",message,user);
   }
+  externalDelivery.enqueue(message,admins);
  }
 
  public void managers(long building,String title,String content){
@@ -70,6 +75,7 @@ public class NoticeService {
    db.update("INSERT IGNORE INTO message_target(message_id,user_id) VALUES(?,?)",message,user);
    db.update("INSERT IGNORE INTO message_receipt(message_id,user_id) VALUES(?,?)",message,user);
   }
+  externalDelivery.enqueue(message,managers);
  }
 
  public long unreadCount(CurrentUser u){return u.role().equals("ADMIN")?db.count("SELECT COUNT(*) FROM message_receipt r JOIN site_message m ON m.message_id=r.message_id WHERE r.user_id=? AND r.read_at IS NULL AND m.publisher_user_id IS NULL AND EXISTS(SELECT 1 FROM message_target t JOIN v_user_identity i ON i.user_id=t.user_id WHERE t.message_id=m.message_id AND i.role_code='ADMIN')",u.id()):db.count("SELECT COUNT(*) FROM message_receipt WHERE user_id=? AND read_at IS NULL",u.id());}
@@ -155,6 +161,7 @@ public class NoticeService {
   BizException.require(db.count("SELECT COUNT(*) FROM site_message WHERE message_id=? AND publisher_user_id=?",message,u.id())>0,"只能撤回自己发布的消息");
   db.update("UPDATE message_receipt SET deleted_at=NOW() WHERE message_id=? AND deleted_at IS NULL",message);
   db.update("UPDATE site_message SET delivered_at=NULL WHERE message_id=?",message);
+  db.update("UPDATE notification_delivery SET delivery_status='SKIPPED',last_error='原消息已撤回' WHERE message_id=? AND delivery_status IN ('PENDING','FAILED')",message);
   db.log(u.id(),"notice","withdraw",message);
  }
 
@@ -162,6 +169,8 @@ public class NoticeService {
   BizException.require(db.count("SELECT COUNT(*) FROM site_message WHERE message_id=? AND publisher_user_id=? AND delivered_at IS NULL",message,u.id())>0,"只能编辑自己已撤回的消息");
   db.update("UPDATE site_message SET title=?,content=?,delivered_at=NOW(),publish_at=NOW() WHERE message_id=?",required(Map.of("title",title),"title"),required(Map.of("content",content),"content"),message);
   db.update("UPDATE message_receipt SET deleted_at=NULL,read_at=NULL WHERE message_id=?",message);
+  db.update("UPDATE notification_delivery d JOIN user_notification_preference p ON p.user_id=d.user_id AND p.channel=d.channel AND p.enabled=1 SET d.delivery_status='PENDING',d.attempt_count=0,d.next_attempt_at=NOW(),d.last_error=NULL,d.delivered_at=NULL,d.provider_message_id=NULL WHERE d.message_id=? AND d.delivery_status IN ('SENT','FAILED','SKIPPED')",message);
+  externalDelivery.enqueue(message,db.rows("SELECT user_id FROM message_target WHERE message_id=?",message).stream().map(row->id(row.get("user_id"))).toList());
   db.log(u.id(),"notice","republish",message);
  }
 
@@ -234,8 +243,10 @@ public class NoticeService {
 
  @Transactional public void deliver(){
   for(var message:db.rows("SELECT message_id FROM site_message WHERE delivered_at IS NULL AND publish_at<=NOW() FOR UPDATE")){
-   db.update("INSERT IGNORE INTO message_receipt(message_id,user_id,read_at) SELECT mt.message_id,mt.user_id,IF(i.role_code='ADMIN' AND m.publisher_user_id IS NOT NULL,NOW(),NULL) FROM message_target mt JOIN v_user_identity i ON i.user_id=mt.user_id JOIN site_message m ON m.message_id=mt.message_id WHERE mt.message_id=?",message.get("message_id"));
+   long messageId=id(message.get("message_id"));
+   db.update("INSERT IGNORE INTO message_receipt(message_id,user_id,read_at) SELECT mt.message_id,mt.user_id,IF(i.role_code='ADMIN' AND m.publisher_user_id IS NOT NULL,NOW(),NULL) FROM message_target mt JOIN v_user_identity i ON i.user_id=mt.user_id JOIN site_message m ON m.message_id=mt.message_id WHERE mt.message_id=?",messageId);
    db.update("UPDATE site_message SET delivered_at=NOW() WHERE message_id=?",message.get("message_id"));
+   externalDelivery.enqueue(messageId,db.rows("SELECT user_id FROM message_target WHERE message_id=?",messageId).stream().map(row->id(row.get("user_id"))).toList());
   }
  }
 }

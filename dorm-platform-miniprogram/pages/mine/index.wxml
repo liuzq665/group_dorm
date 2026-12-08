@@ -43,6 +43,13 @@
     </view>
 
     <view class="form-card">
+      <view class="section-heading"><text class="section-inline">消息提醒</text></view>
+      <view class="record-row"><view><text class="record-title">短信提醒</text><text class="record-note">{{notifications.smsConfigured ? (notifications.smsEnabled ? '已开启' : '未开启') : '未配置'}}</text></view><button wx:if="{{notifications.smsConfigured && notifications.phoneAvailable}}" class="outline compact-button" bindtap="toggleSms">{{notifications.smsEnabled ? '关闭' : '开启'}}</button></view>
+      <view class="record-row"><view><text class="record-title">微信订阅</text><text class="record-note">{{notifications.wechatConfigured ? (notifications.wechatBound ? (notifications.wechatEnabled ? '已开启' : '已绑定，未开启') : '未绑定') : '未配置'}} · 可用授权 {{notifications.wechatAuthorizedCount || 0}} 条</text></view><view class="actions"><button wx:if="{{notifications.wechatConfigured && notifications.wechatBound}}" class="outline compact-button" bindtap="toggleWechat">{{notifications.wechatEnabled ? '关闭' : '开启'}}</button><button wx:if="{{notifications.wechatConfigured}}" class="outline compact-button" bindtap="bindWechat">授权一次</button></view></view>
+      <text class="field-hint">每条微信订阅提醒都需要你单独授权；额度用完后，新消息仍保留在站内消息中心。</text>
+    </view>
+
+    <view class="form-card">
       <text class="section-inline">修改密码</text>
       <view class="field">
         <text class="field-label">原密码</text>

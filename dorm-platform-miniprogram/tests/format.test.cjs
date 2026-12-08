@@ -5,9 +5,9 @@ const format = require('../utils/format');
 test('状态文案统一：REPAIRED 为“待确认”，不存在“已维修/已完成”混用', () => {
   assert.equal(format.statusText('REPAIRED'), '待确认');
   assert.equal(format.statusText('CONFIRMED'), '已确认');
-  assert.equal(format.statusText('ACCEPTED'), '已接单');
-  assert.equal(format.statusText('DELAYED'), '维修延期');
-  assert.equal(format.statusText('PENDING_MANUAL'), '待人工处理');
+  assert.equal(format.statusText('ACCEPTED'), '维修中');
+  assert.equal(format.statusText('DELAYED'), '维修中');
+  assert.equal(format.statusText('PENDING_MANUAL'), '需人工跟进');
   assert.equal(format.statusText('ARCHIVED'), '已归档');
   assert.equal(format.statusText(null), '-');
 });

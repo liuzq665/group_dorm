@@ -102,23 +102,6 @@
         <view wx:else class="collapse-empty">暂无评价数据</view>
       </view>
 
-      <view class="card">
-        <view class="section-heading"><text class="section-inline">评价明细</text><text class="muted">{{evaluationRecords.length}} 条</text></view>
-        <view wx:if="{{!evaluationRecords.length}}" class="collapse-empty">暂无评价记录</view>
-        <view wx:else class="record-list">
-          <view class="record-card" wx:for="{{evaluationRecords}}" wx:key="order_id" data-id="{{item.order_id}}" bindtap="openRecord">
-            <view class="record-head">
-              <text class="record-title">{{item.title}}</text>
-              <text class="tag tag-warning">★ {{item.scoreLabel}}</text>
-            </view>
-            <text class="record-meta comment-clamp">{{item.commentLabel}}</text>
-            <view class="record-foot">
-              <text class="record-time">{{item.order_no}}</text>
-              <text class="record-time">{{item.timeLabel}}</text>
-            </view>
-          </view>
-        </view>
-      </view>
     </block>
   </block>
 </view>

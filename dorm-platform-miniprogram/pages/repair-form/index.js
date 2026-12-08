@@ -1,13 +1,29 @@
-const { request, upload, showError } = require('../../utils/request');
+const { request, upload, showError, getSession } = require('../../utils/request');
+const { baseUrl } = require('../../utils/config');
 const { orDash } = require('../../utils/format');
-const { normalizeImage } = require('../../utils/image');
+const { normalizeImage, convertWebpToJpeg } = require('../../utils/image');
+
+function loadExistingPhoto(file) {
+  const token = getSession()?.token;
+  return new Promise(resolve => wx.downloadFile({
+    url: `${baseUrl}/files/${file.file_id}`,
+    header: token ? { Authorization: `Bearer ${token}` } : {},
+    success: result => resolve({ ...file, previewPath: result.statusCode === 200 ? result.tempFilePath : '' }),
+    fail: () => resolve({ ...file, previewPath: '' })
+  }));
+}
 
 Page({
   data: {
     loading: true,
     editing: false,
     orderId: '',
+    workTypes: [],
+    workTypeIndex: 0,
+    workTypeName: '',
+    workTypeChosen: false,
     categories: [],
+    filteredCategories: [],
     categoryIndex: 0,
     categoryName: '',
     categoryChosen: false,
@@ -16,6 +32,7 @@ Page({
     existing: [],
     actionBusy: false
   },
+  previewPhoto(event){const path=event.currentTarget.dataset.path;if(path)wx.previewImage({urls:[path]});},
   onLoad(query) {
     if (!getApp().requireStudent()) return;
     this.setData({ orderId: query.id || '', editing: !!query.id });
@@ -47,6 +64,7 @@ Page({
     this.setData({ loading: true });
     try {
       const catalog = await request('/repair-catalog');
+      const workTypes = catalog.workTypes || [];
       const categories = catalog.categories || [];
       let form = { ...this.data.form };
       let existing = [];
@@ -55,14 +73,28 @@ Page({
         const detail = await request(`/repair-orders/${this.data.orderId}`);
         form = { title: detail.title || '', description: detail.description || '', urgent: !!detail.urgent };
         categoryId = String(detail.category_id || '');
-        existing = (detail.files || []).filter(file => file.purpose === 'FAULT');
+        existing = await Promise.all((detail.files || []).filter(file => file.purpose === 'FAULT').map(loadExistingPhoto));
       }
-      const categoryIndex = Math.max(0, categories.findIndex(item => String(item.id) === String(categoryId)));
+      const selectedCategory = categories.find(item => String(item.id) === String(categoryId));
+      const workTypeIndex = selectedCategory
+        ? workTypes.findIndex(item => String(item.id) === String(selectedCategory.workTypeId))
+        : -1;
+      const workType = workTypes[workTypeIndex];
+      const filteredCategories = workType
+        ? categories.filter(item => String(item.workTypeId) === String(workType.id))
+        : [];
+      const categoryIndex = Math.max(0, filteredCategories.findIndex(item => String(item.id) === String(categoryId)));
       this.setData({
+        workTypes,
+        workTypeIndex: Math.max(0, workTypeIndex),
+        workTypeName: workType?.name || '',
+        workTypeChosen: !!workType,
         categories,
+        filteredCategories,
         categoryIndex,
-        categoryName: this.data.editing ? categories[categoryIndex]?.name || '' : '',
-        categoryChosen: this.data.editing,
+        categoryName: this.data.editing ? filteredCategories[categoryIndex]?.name || '' : '',
+        dutyPhone: catalog.dutyPhone,
+        categoryChosen: !!selectedCategory,
         form,
         existing
       });
@@ -75,14 +107,33 @@ Page({
   input(event) {
     this.setData({ [`form.${event.currentTarget.dataset.key}`]: event.detail.value });
   },
+  callDuty(){if(this.data.dutyPhone)wx.makePhoneCall({phoneNumber:this.data.dutyPhone});},
   urgentChange(event) { this.setData({ 'form.urgent': !!event.detail.value }); },
+  workType(event) {
+    const index = Number(event.detail.value);
+    const selected = this.data.workTypes[index];
+    const filteredCategories = selected
+      ? this.data.categories.filter(item => String(item.workTypeId) === String(selected.id))
+      : [];
+    this.setData({
+      workTypeIndex: index,
+      workTypeName: selected?.name || '',
+      workTypeChosen: !!selected,
+      filteredCategories,
+      categoryIndex: 0,
+      categoryName: '',
+      categoryChosen: false
+    });
+  },
   category(event) {
     const index = Number(event.detail.value);
-    this.setData({ categoryIndex: index, categoryName: this.data.categories[index]?.name || '', categoryChosen: true });
+    this.setData({ categoryIndex: index, categoryName: this.data.filteredCategories[index]?.name || '', categoryChosen: !!this.data.filteredCategories[index] });
   },
   choose() {
+    const remaining = 8 - this.data.existing.length - this.data.files.length;
+    if (remaining <= 0) { wx.showToast({ title: '现场照片最多保留或上传8张', icon: 'none' }); return; }
     wx.chooseMedia({
-      count: Math.max(1, 6 - this.data.files.length),
+      count: Math.min(remaining, 9),
       mediaType: ['image'],
       sourceType: ['album', 'camera'],
       success: async result => {
@@ -92,7 +143,8 @@ Page({
           const paths = await Promise.all(picked.map(file => this.normalizeImage(file.tempFilePath)));
           const base = this.data.files;
           const added = paths.map((path, index) => ({ path, name: `现场照片${base.length + index + 1}` }));
-          const files = [...base, ...added].slice(0, 6);
+          const unique = new Map([...base, ...added].map(file => [file.path, file]));
+          const files = [...unique.values()].slice(0, remaining);
           this.setData({ files });
         } catch (error) {
           this.photoError(error?.errMsg || error?.message || '图片处理失败');
@@ -106,7 +158,7 @@ Page({
     wx.showModal({ title: '照片未能加入', content: `${message}。请重新选择照片后再保存。`, showCancel: false });
   },
   normalizeImage(filePath) {
-    return normalizeImage(filePath, 'repair');
+    return normalizeImage(filePath, 'repair', path => convertWebpToJpeg(this, path));
   },
   /** 无图提交前确认：返回 true 表示继续提交，false 表示先去选图 */
   confirmWithoutPhoto() {
@@ -125,15 +177,21 @@ Page({
     const files = this.data.files.filter((item, index) => index !== Number(event.currentTarget.dataset.index));
     this.setData({ files });
   },
+  removeExistingFile(event) {
+    const existing = this.data.existing.filter((item, index) => index !== Number(event.currentTarget.dataset.index));
+    this.setData({ existing });
+  },
   async save(event) {
     if (this.data.actionBusy) return;
     const submitNow = event.currentTarget.dataset.submit === 'true';
-    const { form, files, existing, editing, orderId, categoryIndex, categories, categoryChosen } = this.data;
-    const category = categories[categoryIndex];
+    const { form, files, existing, editing, orderId, categoryIndex, filteredCategories, workTypeChosen, categoryChosen } = this.data;
+    const category = filteredCategories[categoryIndex];
+    if (!workTypeChosen) { wx.showToast({ title: '请选择维修类型', icon: 'none' }); return; }
     if (!categoryChosen || !category) { wx.showToast({ title: '请选择故障分类', icon: 'none' }); return; }
     if (!form.title.trim()) { wx.showToast({ title: '请填写报修标题', icon: 'none' }); return; }
     if (!form.description.trim()) { wx.showToast({ title: '请填写故障位置与说明', icon: 'none' }); return; }
     // 不阻止无图提交，但必须让用户明确确认，避免“以为传了照片其实没传”的静默成功
+    if (files.length + existing.length > 8) { wx.showToast({ title: '现场照片最多保留或上传8张', icon: 'none' }); return; }
     if (!files.length && !existing.length) {
       const confirmed = await this.confirmWithoutPhoto();
       if (!confirmed) { this.choose(); return; }
@@ -147,7 +205,7 @@ Page({
         description: form.description.trim(),
         categoryId: Number(category.id),
         urgent: !!form.urgent,
-        fileIds
+        fileIds: [...existing.map(file => Number(file.file_id)), ...fileIds]
       };
       let id = orderId;
       if (editing) {

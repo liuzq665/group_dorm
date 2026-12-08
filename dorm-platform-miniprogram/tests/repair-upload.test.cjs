@@ -31,7 +31,12 @@ test('saving a repair uploads every photo to /files and submits their IDs', asyn
     page.data = {
       ...page.data,
       files: [{ path: 'first.jpg', name: '现场照片1' }, { path: 'second.jpg', name: '现场照片2' }],
-      categories: [{ id: 1, name: '水暖维修' }],
+      workTypes: [{ id: 1, name: '水暖维修' }],
+      workTypeIndex: 0,
+      workTypeName: '水暖维修',
+      workTypeChosen: true,
+      categories: [{ id: 1, name: '水暖维修', workTypeId: 1 }],
+      filteredCategories: [{ id: 1, name: '水暖维修', workTypeId: 1 }],
       categoryIndex: 0,
       categoryName: '水暖维修',
       categoryChosen: true,

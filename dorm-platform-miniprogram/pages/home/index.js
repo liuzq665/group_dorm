@@ -152,7 +152,7 @@ Page({
             {
               label: '待处理报修',
               value: (dashboard.repairStatus || [])
-                .filter(row => ['PENDING_REVIEW', 'PENDING_MANUAL'].includes(row.status))
+                .filter(row => ['PENDING_REVIEW', 'PENDING_ASSIGN', 'PENDING_MANUAL'].includes(row.status))
                 .reduce((total, row) => total + Number(row.total || 0), 0)
             },
             {
@@ -170,7 +170,7 @@ Page({
             {
               label: '处理中报修',
               value: (dashboard.repairStatus || [])
-                .filter(row => ['PENDING_REVIEW', 'PENDING_MANUAL', 'PENDING_ACCEPT', 'IN_REPAIR', 'PENDING_CONFIRM'].includes(row.status))
+                .filter(row => ['PENDING_REVIEW', 'PENDING_ASSIGN', 'PENDING_MANUAL', 'PENDING_ACCEPT', 'IN_REPAIR', 'PENDING_CONFIRM'].includes(row.status))
                 .reduce((total, row) => total + Number(row.total || 0), 0)
             },
             { label: '当前通过留宿', value: Number(dashboard.stayApproved) || 0 }

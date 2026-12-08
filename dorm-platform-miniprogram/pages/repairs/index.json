@@ -1,1 +1,4 @@
-{ "navigationBarTitleText": "报修" }
+{
+  "usingComponents": {},
+  "navigationBarTitleText": "报修"
+}

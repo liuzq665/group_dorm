@@ -1,0 +1,63 @@
+<view class="page">
+  <view wx:if="{{loading}}" class="loading">正在加载积分记录…</view>
+  <block wx:else>
+    <view class="hero">
+      <text class="hero-kicker">服务记录</text>
+      <text class="hero-title">{{team==='REPAIRER'?'维修工服务积分':'宿管审核积分'}}</text>
+      <text class="hero-copy">每次变动固定为 +1 或 -1；只作记录和展示，不参与派单或工单排序。</text>
+    </view>
+    <view wx:if="{{isAdmin}}" class="tabs">
+      <view class="tab {{team==='REPAIRER'?'active':''}}" data-team="REPAIRER" bindtap="chooseTeam">维修工</view>
+      <view class="tab {{team==='DORM_MANAGER'?'active':''}}" data-team="DORM_MANAGER" bindtap="chooseTeam">宿管</view>
+    </view>
+    <view class="filter-row">
+      <button class="{{sort==='NET'?'primary':'outline'}}" data-sort="NET" bindtap="chooseSort">净积分</button>
+      <button class="{{sort==='EARNED'?'primary':'outline'}}" data-sort="EARNED" bindtap="chooseSort">加分</button>
+      <button class="{{sort==='DEDUCTED'?'primary':'outline'}}" data-sort="DEDUCTED" bindtap="chooseSort">扣分</button>
+    </view>
+    <view class="filter-row">
+      <button class="{{days==='30'?'primary':'outline'}}" data-days="30" bindtap="chooseDays">近30天</button>
+      <button class="{{days==='90'?'primary':'outline'}}" data-days="90" bindtap="chooseDays">近90天</button>
+      <button class="{{days==='0'?'primary':'outline'}}" data-days="0" bindtap="chooseDays">全部</button>
+      <button wx:if="{{userId}}" class="outline" bindtap="showAll">全部人员</button>
+    </view>
+    <view class="policy-block">
+      <view class="section-title">积分变动规则</view>
+      <block wx:if="{{team==='REPAIRER'}}">
+        <text class="policy-line"><text class="policy-mark positive">+1</text>工单经学生确认，或确认期限届满后由系统自动确认，维修工记 1 分；每张工单一次。</text>
+        <text class="policy-line"><text class="policy-mark negative">-1</text>拒单或接单超时，经系统管理员核实确无合理原因后登记；原因不清、通知情况不明或合理拒绝不扣分。</text>
+      </block>
+      <block wx:else>
+        <text class="policy-line"><text class="policy-mark positive">+1</text>宿管在规定审核时限内完成新申、重申或延期审核，每次审核记 1 分。</text>
+        <text class="policy-line"><text class="policy-mark negative">-1</text>审核逾期后，经系统管理员核对审核记录并确认没有合理原因，才登记扣 1 分；逾期本身不自动扣分。</text>
+        <text class="policy-line">系统管理员代审不计入宿管积分；请假、系统故障等已核实的合理原因不扣分。</text>
+      </block>
+    </view>
+    <view class="section-title">积分榜</view>
+    <view wx:if="{{!people.length}}" class="empty">暂无积分记录</view>
+    <view wx:for="{{people}}" wx:key="user_id" class="score-row" data-id="{{item.user_id}}" bindtap="choosePerson">
+      <text class="rank">{{item.rank}}</text>
+      <view class="score-person"><text class="person-name">{{item.name}}</text><text class="scope">{{item.scope || '未设置楼栋'}}</text></view>
+      <view class="score-values"><text class="net">{{item.netLabel}}</text><text class="delta">加 {{item.earned}} · 扣 {{item.deducted}}</text></view>
+    </view>
+    <view class="section-title">{{selectedName || '积分'}}明细</view>
+    <view wx:if="{{!entries.length}}" class="empty">当前没有积分变动记录</view>
+    <view wx:for="{{entries}}" wx:key="entry_id" class="entry-row">
+      <view class="record-head"><text class="person-name">{{item.event_type}}</text><text class="points {{item.points<0?'negative':'positive'}}">{{item.pointsLabel}}</text></view>
+      <text class="scope">{{item.user_name}} · {{item.referenceLabel}} · {{item.timeLabel}}</text>
+      <text class="reason">{{item.reason}}</text>
+      <text class="scope">登记人：{{item.verifierLabel}}</text>
+    </view>
+    <view wx:if="{{isAdmin}}" class="section-title">登记积分变动</view>
+    <view wx:if="{{isAdmin}}" class="entry-form">
+      <picker range="{{entryRoleOptions}}" bindchange="loadTargets"><view class="picker">人员类别：{{entryRole==='REPAIRER'?'维修工':'宿管'}}</view></picker>
+      <picker range="{{targets}}" range-key="label" value="{{targetIndex}}" bindchange="chooseTarget"><view class="picker">{{targets[targetIndex].label || '选择人员'}}</view></picker>
+      <picker range="{{manualEvents}}" range-key="eventType" value="0" bindchange="chooseEvent"><view class="picker">核查事项：{{eventLabel || '选择核查事项'}}</view></picker>
+      <view class="picker readonly-points">本次变动：{{eventPoints}} 分（由事项固定）</view>
+      <text class="event-rule">{{eventRule}}</text>
+      <input value="{{referenceLabel}}" data-key="referenceLabel" bindinput="input" placeholder="关联工单号（必填）" />
+      <textarea value="{{reason}}" data-key="reason" bindinput="input" placeholder="填写核查依据、当时情况和核实结果（必填）" />
+      <button class="primary wide" bindtap="submitEntry">保存记录</button>
+    </view>
+  </block>
+</view>

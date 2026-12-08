@@ -53,7 +53,7 @@ function withExtension(filePath, extension, fileId) {
 
 // 附件预览：统一走带登录态的 downloadFile，并按服务端返回区分“文件已丢失/无权限/网络失败”，
 // 避免所有失败都提示“暂时无法预览”而让用户以为功能坏了。
-function previewAttachment(file, token) {
+function previewAttachment(file, token, onImagePreview) {
   if (!file) return;
   const fileId = file.file_id;
   if (!fileId) {
@@ -79,7 +79,8 @@ function previewAttachment(file, token) {
       }
       const extension = attachmentExtension(file);
       if (isImageAttachment(file, extension)) {
-        wx.previewImage({ urls: [result.tempFilePath], fail: () => wx.showToast({ title: '图片预览失败，请重试', icon: 'none' }) });
+        onImagePreview?.(true);
+        wx.previewImage({ urls: [result.tempFilePath], fail: () => {onImagePreview?.(false);wx.showToast({ title: '图片预览失败，请重试', icon: 'none' });} });
         return;
       }
       const unsupported = () => wx.showToast({ title: '该文件类型暂不支持预览，可转发到微信中打开', icon: 'none' });

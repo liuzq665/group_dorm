@@ -17,16 +17,16 @@
   ],
   "window": {
     "navigationBarTitleText": "宿舍事务",
-    "navigationBarBackgroundColor": "#101010",
+    "navigationBarBackgroundColor": "#17353E",
     "navigationBarTextStyle": "white",
-    "backgroundColor": "#FFFEEF",
+    "backgroundColor": "#F3F6F5",
     "backgroundTextStyle": "light"
   },
   "tabBar": {
     "custom": true,
     "color": "#6B6656",
-    "selectedColor": "#FFCB18",
-    "backgroundColor": "#FFFEF0",
+    "selectedColor": "#167C78",
+    "backgroundColor": "#FFFFFF",
     "list": [
       { "pagePath": "pages/home/index", "text": "工作台" },
       { "pagePath": "pages/repairs/index", "text": "业务" },

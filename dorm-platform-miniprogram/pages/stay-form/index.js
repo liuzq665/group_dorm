@@ -1,6 +1,6 @@
 const { request, upload, showError } = require('../../utils/request');
 const { orDash, formatDate, statusText } = require('../../utils/format');
-const { normalizeImage } = require('../../utils/image');
+const { normalizeImage, convertWebpToJpeg } = require('../../utils/image');
 
 const stayUploadPath = '/stay/applications/files';
 
@@ -174,7 +174,7 @@ Page({
     wx.navigateBack();
   },
   normalizeImage(filePath) {
-    return normalizeImage(filePath, 'stay');
+    return normalizeImage(filePath, 'stay', path => convertWebpToJpeg(this, path));
   },
   async save(event) {
     if (this.data.locked) { wx.showToast({ title: '本批次已有申请，不能再修改', icon: 'none' }); return; }

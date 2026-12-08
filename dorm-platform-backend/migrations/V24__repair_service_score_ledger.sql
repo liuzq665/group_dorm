@@ -1,0 +1,21 @@
+CREATE TABLE IF NOT EXISTS repair_service_score_entry (
+  entry_id BIGINT NOT NULL AUTO_INCREMENT,
+  user_id BIGINT NOT NULL,
+  role_code VARCHAR(24) NOT NULL,
+  points INT NOT NULL,
+  event_type VARCHAR(80) NOT NULL,
+  reference_type VARCHAR(24) NULL,
+  reference_id BIGINT NULL,
+  reference_label VARCHAR(160) NULL,
+  source_key VARCHAR(160) NOT NULL,
+  reason VARCHAR(1000) NOT NULL,
+  verifier_user_id BIGINT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (entry_id),
+  UNIQUE KEY uk_repair_service_score_source (source_key),
+  KEY idx_repair_service_score_user_date (user_id, role_code, created_at),
+  KEY idx_repair_service_score_role_date (role_code, created_at),
+  CONSTRAINT fk_repair_service_score_user FOREIGN KEY (user_id) REFERENCES person(person_id),
+  CONSTRAINT fk_repair_service_score_verifier FOREIGN KEY (verifier_user_id) REFERENCES person(person_id),
+  CONSTRAINT chk_repair_service_score_step CHECK (points IN (-1, 1))
+);

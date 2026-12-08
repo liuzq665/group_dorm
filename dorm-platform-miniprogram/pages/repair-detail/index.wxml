@@ -1,5 +1,6 @@
 <import src="../../templates/ui.wxml"/>
 <view class="page">
+  <canvas type="2d" id="image-format-canvas" style="position:fixed;left:-9999px;top:-9999px;width:1px;height:1px;"></canvas>
   <view wx:if="{{loading}}" class="loading">正在加载工单…</view>
   <block wx:elif="{{detail}}">
     <view class="hero">
@@ -7,7 +8,8 @@
       <text class="hero-title">{{detail.title}}</text>
       <view class="hero-tags">
         <text class="tag {{detail.statusTone}}">{{detail.statusLabel}}</text>
-        <text wx:if="{{detail.urgent}}" class="tag tag-danger">紧急</text>
+        <text wx:if="{{detail.urgent}}" class="tag tag-danger">申急</text>
+        <text wx:if="{{detail.rework}}" class="tag tag-warning">重申</text>
         <text wx:if="{{detail.abnormal}}" class="tag tag-danger">异常</text>
       </view>
     </view>
@@ -21,131 +23,134 @@
       </view>
     </view>
 
-    <view class="card">
-      <view class="section-heading"><text class="section-inline">附件与现场照片</text><text class="muted">{{attachments.length}} 个</text></view>
-      <template is="attachment-list" data="{{...attachmentView}}"/>
+    <view class="card" wx:if="{{(role==='ADMIN'||role==='DORM_MANAGER') && detail.delay_status==='REJECTED' && (detail.current_status==='ACCEPTED'||detail.current_status==='DELAYED')}}">
+      <button class="outline" bindtap="allowDelayRetry">核实后开放延期申请</button>
+    </view>
+    <view wx:if="{{detail.canDelayReview}}" id="delay-review" class="card review-focus-card">
+      <view class="section-heading"><text class="section-inline">延期申请待审核</text><text class="tag {{detail.delayApprovalAllowed?'tag-info':'tag-danger'}}">{{detail.delayApprovalAllowed?'可审核':'等待维修人员补充'}}</text></view>
+      <block wx:for="{{delays}}" wx:key="request_id">
+        <block wx:if="{{item.current_status==='PENDING'}}">
+        <text class="detail-copy">延期原因：{{item.reason}}</text>
+        <text class="detail-copy">申请人：{{item.repairer_name || '原维修人员'}}</text>
+        <text class="detail-copy">原维修截止：{{item.originalDeadlineLabel}}</text>
+        <text class="detail-copy">申请提交时间：{{item.createdAtLabel}}</text>
+        <text class="detail-copy">预计还需：{{item.requested_minutes}} 分钟（按工作时段）</text>
+        <text class="detail-copy">审核截止：{{delayReviewDeadline}}</text>
+        <text wx:if="{{!detail.delayApprovalAllowed}}" class="tip-bar warning">{{detail.delay_supplement_pending?'维修人员需要在原申请中补充预计时长，延期审核计时暂时停止。':'原维修截止已到时会保留维修超时记录，延期审核完成后继续跟进。'}}</text>
+        <template wx:if="{{pendingDelayFiles.files.length}}" is="attachment-list" data="{{...pendingDelayFiles}}"/>
+        </block>
+      </block>
+      <view class="action-bar">
+        <button wx:if="{{detail.delayApprovalAllowed}}" class="primary" data-decision="approve" bindtap="delayReview" disabled="{{actionBusy}}">批准延期申请</button>
+        <button wx:if="{{detail.delayApprovalAllowed && !detail.delaySupplementUsed}}" class="outline" data-decision="update" bindtap="delayReview" disabled="{{actionBusy}}">要求调整预计时长</button>
+        <button class="danger" data-decision="reject" bindtap="delayReview" disabled="{{actionBusy}}">驳回延期申请</button>
+      </view>
     </view>
 
-    <view wx:if="{{dispatches.length}}" class="collapse">
-      <view class="collapse-head" data-key="dispatches" bindtap="toggleSection">
-        <text class="collapse-title">派单记录</text>
-        <text class="collapse-count">{{dispatches.length}} 条</text>
-        <text class="collapse-arrow">{{open.dispatches ? '▾' : '▸'}}</text>
-      </view>
-      <view wx:if="{{open.dispatches}}" class="collapse-body">
-        <view class="log-item" wx:for="{{dispatches}}" wx:key="dispatch_id">
-          <text class="log-title">{{item.title}}</text>
-          <text class="log-time">{{item.timeLabel}}</text>
+    <view wx:if="{{detail.current_status==='PENDING_REVIEW' && detail.rework}}" class="card review-focus-card">
+      <text class="section-inline">重申审核</text>
+      <block wx:if="{{pendingRework}}">
+        <text class="detail-copy">上次维修结果：{{latestResult}}</text>
+        <text class="detail-copy">上次维修人员：{{latestWorker}}</text>
+        <template wx:if="{{previousPhotos.files.length}}" is="attachment-list" data="{{...previousPhotos}}"/>
+        <text class="detail-copy">本次重申原因：{{pendingRework.reason}}</text>
+        <template wx:if="{{requestPhotos.files.length}}" is="attachment-list" data="{{...requestPhotos}}"/>
+      </block>
+      <text class="muted">审核时可邀请原维修人员或改派。维修人员需确认接单。</text>
+    </view>
+
+    <view class="card repair-round" wx:for="{{rounds}}" wx:key="number" wx:for-item="round">
+      <view class="collapse-head" data-index="{{index}}" bindtap="toggleRound"><text class="section-inline">第 {{round.number}} 轮维修</text><text class="muted">{{round.label}} {{round.open?'▾':'▸'}}</text></view>
+      <block wx:if="{{round.open}}">
+        <view class="round-section" wx:for="{{round.sections}}" wx:key="name" wx:for-item="section">
+          <text class="round-label">{{section.name}}</text>
+          <button class="call-link" wx:if="{{section.name==='紧急来电' && (role==='ADMIN'||role==='DORM_MANAGER')}}" bindtap="registerCall">登记</button>
+          <text wx:if="{{!section.items.length}}" class="muted {{section.name==='紧急来电'?'call-empty':''}}">暂无{{section.name}}{{section.name==='紧急来电' && role!=='ADMIN' && role!=='DORM_MANAGER'?'（由宿管或管理员登记）':''}}</text>
+          <view wx:for="{{section.items}}" wx:for-item="entry" wx:key="index" class="log-item">
+            <view wx:for="{{entry.fields}}" wx:for-item="field" wx:key="label" class="detail-copy">{{field.label}}：{{field.value}}</view>
+            <button class="call-link" wx:if="{{entry.callId && (role==='ADMIN'||role==='DORM_MANAGER')}}" data-call-id="{{entry.callId}}" bindtap="registerCall">编辑</button>
+            <template wx:if="{{entry.files.length}}" is="attachment-list" data="{{...entry}}"/>
+          </view>
         </view>
-      </view>
+      </block>
     </view>
-
-    <view wx:if="{{audits.length}}" class="collapse">
-      <view class="collapse-head" data-key="audits" bindtap="toggleSection">
-        <text class="collapse-title">审核记录</text>
-        <text class="collapse-count">{{audits.length}} 条</text>
-        <text class="collapse-arrow">{{open.audits ? '▾' : '▸'}}</text>
-      </view>
-      <view wx:if="{{open.audits}}" class="collapse-body">
-        <view class="log-item" wx:for="{{audits}}" wx:key="audit_id">
-          <text class="log-title">{{item.title}}</text>
-          <text class="log-time">{{item.timeLabel}}</text>
-        </view>
-      </view>
+    <view wx:for="{{detail.legacyEvidence}}" wx:key="title" class="card">
+      <text class="section-inline">{{item.title}}</text><text class="detail-copy">{{item.note}}</text>
+      <template is="attachment-list" data="{{...item}}"/>
     </view>
-
-    <view wx:if="{{delays.length}}" class="collapse">
-      <view class="collapse-head" data-key="delays" bindtap="toggleSection">
-        <text class="collapse-title">延期记录</text>
-        <text class="collapse-count">{{delays.length}} 条</text>
-        <text class="collapse-arrow">{{open.delays ? '▾' : '▸'}}</text>
-      </view>
-      <view wx:if="{{open.delays}}" class="collapse-body">
-        <view class="log-item" wx:for="{{delays}}" wx:key="request_id">
-          <text class="log-title">{{item.title}}</text>
-          <text class="log-time">{{item.timeLabel}}</text>
-          <text wx:if="{{item.review_reason}}" class="log-note">审核意见：{{item.review_reason}}</text>
-        </view>
-      </view>
+    <view wx:if="{{relatedOrders.length}}" class="card">
+      <text class="section-inline">关联工单</text><text wx:for="{{relatedOrders}}" wx:key="order_id" class="detail-copy">{{item.order_no}} · {{item.statusLabel}}</text>
     </view>
-
-    <view wx:if="{{reworkRequests.length}}" class="collapse">
-      <view class="collapse-head" data-key="rework" bindtap="toggleSection">
-        <text class="collapse-title">重修记录</text>
-        <text class="collapse-count">{{reworkRequests.length}} 条</text>
-        <text class="collapse-arrow">{{open.rework ? '▾' : '▸'}}</text>
-      </view>
-      <view wx:if="{{open.rework}}" class="collapse-body">
-        <view class="log-item" wx:for="{{reworkRequests}}" wx:key="request_id">
-          <view class="log-head"><text class="log-title">重修原因：{{item.reason}}</text><text class="tag {{item.statusTone}}">{{item.statusLabel}}</text></view>
-          <text class="log-time">{{item.timeLabel}}</text>
-          <text wx:if="{{item.review_reason}}" class="log-note">处理说明：{{item.review_reason}}</text>
-        </view>
-      </view>
+    <view wx:if="{{role==='REPAIRER'||!evaluation}}" class="card">
+      <text class="section-inline">学生验收</text>
+      <view class="detail-copy">学生评分：{{role==='REPAIRER'?'已隐藏':'暂无评分'}}</view>
+      <view class="detail-copy">文字评价：{{role==='REPAIRER'?'已隐藏':'暂无评价'}}</view>
     </view>
-
-    <view wx:if="{{resultHistory.length}}" class="collapse">
-      <view class="collapse-head" data-key="results" bindtap="toggleSection">
-        <text class="collapse-title">历次维修结果</text>
-        <text class="collapse-count">{{resultHistory.length}} 轮</text>
-        <text class="collapse-arrow">{{open.results ? '▾' : '▸'}}</text>
-      </view>
-      <view wx:if="{{open.results}}" class="collapse-body">
-        <view class="log-item" wx:for="{{resultHistory}}" wx:key="history_id">
-          <view class="log-head"><text class="log-title">{{item.roundLabel}} · {{item.repairer_name || '维修人员'}}</text><text class="log-time">{{item.timeLabel}}</text></view>
-          <text class="detail-copy">{{item.result_text}}</text>
-        </view>
-      </view>
-    </view>
-
-    <view wx:if="{{relatedOrders.length}}" class="collapse">
-      <view class="collapse-head" data-key="related" bindtap="toggleSection">
-        <text class="collapse-title">关联工单</text>
-        <text class="collapse-count">{{relatedOrders.length}} 条</text>
-        <text class="collapse-arrow">{{open.related ? '▾' : '▸'}}</text>
-      </view>
-      <view wx:if="{{open.related}}" class="collapse-body">
-        <view class="log-item" wx:for="{{relatedOrders}}" wx:key="order_id">
-          <view class="log-head"><text class="log-title">{{item.order_no}}</text><text class="tag {{item.statusTone}}">{{item.statusLabel}}</text></view>
-          <text class="log-time">{{item.timeLabel}}</text>
-        </view>
-      </view>
-    </view>
-
-    <view wx:if="{{evaluation}}" class="card">
-      <view class="section-heading"><text class="section-inline">学生评价</text><text class="muted">已同步到宿管、维修、管理员端</text></view>
-      <view class="score-line">
+    <view wx:if="{{evaluation && role!=='REPAIRER'}}" class="card">
+      <view class="section-heading"><text class="section-inline">学生评价</text><text class="muted">仅学生本人、宿管和系统管理员可查看</text></view>
+      <view class="score-line"><text>学生评分</text>
         <view class="stars">
           <text wx:for="{{stars}}" wx:key="*this" class="star {{evaluation.score >= item ? 'on' : ''}}">★</text>
         </view>
         <text class="score-value">{{evaluation.score}} / 5</text>
       </view>
-      <text class="detail-copy">{{evaluation.comment}}</text>
+      <view class="detail-copy">文字评价：{{evaluation.comment}}</view>
     </view>
 
-    <view wx:if="{{detail.isRepaired && role==='STUDENT'}}" class="tip-bar warning">维修人员已提交维修结果，请确认完成并填写评分与文字评价；如仍未修好可申请重修（沿用原工单）。</view>
+    <view wx:if="{{detail.isRepaired && role==='STUDENT'}}" class="tip-bar warning">维修人员已提交结果。确认时可选 1 至 5 星，文字评价可以不填；仍未修好可申请重修并沿用原工单。</view>
 
-    <view wx:if="{{detail.canEdit || detail.canSubmit || detail.canCancel || detail.canResubmit || detail.canConfirm || detail.canRework || detail.canEvaluate}}" class="action-bar">
+    <view wx:if="{{detail.canWithdraw || detail.canEdit || detail.canSubmit || detail.canCancel || detail.canResubmit || detail.canConfirm || detail.canRework || detail.canEvaluate}}" class="action-bar">
       <button wx:if="{{detail.canEdit}}" class="secondary" bindtap="edit">编辑</button>
       <button wx:if="{{detail.canSubmit}}" class="primary" bindtap="submit">提交审核</button>
+      <button wx:if="{{detail.canWithdraw}}" class="outline" bindtap="withdrawRework">撤回并修改重申</button>
       <button wx:if="{{detail.canCancel}}" class="danger" bindtap="cancel">撤销</button>
       <button wx:if="{{detail.canResubmit}}" class="primary" bindtap="resubmit">重新提交</button>
       <button wx:if="{{detail.canConfirm}}" class="primary wide" data-mode="confirm" bindtap="openScore">确认完成</button>
       <button wx:if="{{detail.canRework}}" class="outline" bindtap="openRework">申请重修</button>
       <button wx:if="{{detail.canEvaluate}}" class="primary" data-mode="evaluate" bindtap="openScore">评价</button>
     </view>
-    <view wx:if="{{detail.canAccept || detail.canSubmitResult || detail.canDelay || detail.canReview || detail.canDispatch || detail.canRetry || detail.canDelayReview}}" class="action-bar">
+    <view wx:if="{{detail.canAccept || detail.canSubmitResult || detail.canDelay || detail.canSupplementDelay || detail.canReview || detail.canDispatch || detail.canRecordCoordination || detail.canRequestAdminDispatch || detail.canRemindAccept || detail.canRemindManagerReview}}" class="action-bar">
       <button wx:if="{{detail.canAccept}}" class="primary" bindtap="accept" loading="{{actionBusy}}" disabled="{{actionBusy}}">接单</button>
       <button wx:if="{{detail.canAccept}}" class="danger" bindtap="openReject" disabled="{{actionBusy}}">拒单</button>
       <button wx:if="{{detail.canSubmitResult}}" class="primary" bindtap="openResult">提交维修结果</button>
       <button wx:if="{{detail.canDelay}}" class="outline" bindtap="openDelay">申请延期</button>
-      <button wx:if="{{detail.canReview}}" class="primary" bindtap="review">审核</button>
-      <button wx:if="{{detail.canDispatch}}" class="primary" bindtap="dispatch">派单</button>
-      <button wx:if="{{detail.canRetry}}" class="outline" bindtap="retry">重新自动派单</button>
-      <button wx:if="{{detail.canDelayReview}}" class="primary" data-pass="true" bindtap="delayReview">通过延期</button>
-      <button wx:if="{{detail.canDelayReview}}" class="danger" data-pass="false" bindtap="delayReview">驳回延期</button>
+      <block wx:if="{{detail.canSupplementDelay}}" wx:for="{{delays}}" wx:key="request_id"><text wx:if="{{item.current_status==='PENDING'}}" class="tip-bar">调整原因：{{item.supplement_reason}}。原申请 {{item.requested_minutes}} 分钟，补充截止 {{item.supplement_deadline}}。</text></block>
+      <button wx:if="{{detail.canSupplementDelay}}" class="outline" bindtap="supplementDelay">补充预计维修时长</button>
+      <button wx:if="{{detail.canReview}}" class="primary" bindtap="review">{{role==='ADMIN'?'代为审核':'审核'}}</button>
+      <button wx:if="{{detail.canRemindManagerReview}}" class="outline" bindtap="remindManagerReview">提醒宿管审核</button>
+      <button wx:if="{{detail.canDispatch}}" class="primary" bindtap="dispatch">{{detail.canHandover?'确认交接并改派':role==='DORM_MANAGER'&&detail.current_status==='PENDING_ASSIGN'?'人工调配本楼栋维修工':'发送接单邀请'}}</button>
+      <button wx:if="{{detail.canRemindAccept}}" class="outline" bindtap="remindAccept">提醒接单</button>
+      <button wx:if="{{detail.canRecordCoordination}}" class="outline" bindtap="recordCoordination">记录协调情况</button>
+      <button wx:if="{{detail.canRequestAdminDispatch}}" class="outline" bindtap="requestAdminDispatch">请求管理员调配</button>
     </view>
   </block>
+
+  <view wx:if="{{reviewForm}}" class="modal-mask">
+    <view class="modal-panel">
+      <view class="modal-head">
+        <text class="section-title">{{reviewForm.rework?'重申审核':'报修审核'}}</text>
+        <text class="modal-close" bindtap="closeReview">关闭</text>
+      </view>
+      <view class="form-body">
+        <text class="detail-copy">{{detail.order_no}} · {{detail.title}}</text>
+        <text wx:if="{{reviewForm.rework}}" class="detail-copy">上次维修结果：{{latestResult}}</text>
+        <text wx:if="{{reviewForm.rework}}" class="detail-copy">上次维修人员：{{latestWorker}}</text>
+        <template wx:if="{{reviewForm.rework && previousPhotos.files.length}}" is="attachment-list" data="{{...previousPhotos}}"/>
+        <text wx:if="{{reviewForm.rework}}" class="detail-copy">本次重申原因：{{pendingRework.reason}}</text>
+        <template wx:if="{{reviewForm.rework && requestPhotos.files.length}}" is="attachment-list" data="{{...requestPhotos}}"/>
+        <text class="detail-copy">审核截止：{{reviewForm.deadline}}</text>
+        <picker range="{{reviewForm.choices}}" value="{{reviewForm.pass?0:1}}" data-key="pass" bindchange="updateReview">
+          <view class="input">审核结论 · {{reviewForm.pass?'通过':reviewForm.rework?'驳回重申':'退回修改'}}</view>
+        </picker>
+        <view class="detail-copy">标记为申急 <switch checked="{{reviewForm.urgent}}" data-key="urgent" bindchange="updateReview"/></view>
+        <picker wx:if="{{reviewForm.pass && (reviewForm.urgent || reviewForm.rework)}}" range="{{reviewForm.workers}}" range-key="label" value="{{reviewForm.workerIndex}}" data-key="workerIndex" bindchange="updateReview">
+          <view class="input">{{reviewForm.workers[reviewForm.workerIndex].label}}</view>
+        </picker>
+        <textarea class="textarea" value="{{reviewForm.reason}}" data-key="reason" bindinput="updateReview" placeholder="{{reviewForm.pass?'审核意见（选填）':'请填写处理原因'}}" maxlength="500"/>
+      </view>
+      <view class="action-bar"><button class="primary" bindtap="submitReview" loading="{{actionBusy}}" disabled="{{actionBusy}}">提交审核</button></view>
+    </view>
+  </view>
 
   <!-- 确认完成 / 评价 -->
   <view wx:if="{{scoreModal}}" class="modal-mask">
@@ -160,9 +165,9 @@
         <text class="score-value">{{scoreForm.score}} 分</text>
       </view>
       <view class="field">
-        <text class="field-label">文字评价（必填）</text>
+        <text class="field-label">文字评价（可不填）</text>
         <textarea class="textarea" value="{{scoreForm.comment}}" bindinput="scoreComment" placeholder="请填写维修效果、服务态度等评价内容" maxlength="500"/>
-        <text class="field-hint">评价将同步到维修人员、宿管与系统管理员端。</text>
+        <text class="field-hint">具体评价仅学生本人、宿管和系统管理员可查看，维修人员看不到评价内容和评价人。</text>
       </view>
       <view class="action-bar">
         <button class="outline" bindtap="closeScore">取消</button>
@@ -182,6 +187,15 @@
       <view class="field">
         <text class="field-label">重修原因（必填）</text>
         <textarea class="textarea" value="{{reworkReason}}" bindinput="reworkInput" placeholder="请说明尚未解决的问题" maxlength="500"/>
+      </view>
+      <view class="field">
+        <text class="field-label">重申问题现场</text>
+        <button wx:if="{{reworkFiles.length < 8}}" class="outline" bindtap="chooseReworkPhotos">选择照片（{{reworkFiles.length}} / 8）</button>
+        <view wx:for="{{reworkFiles}}" wx:key="index" class="photo-row">
+          <text wx:if="{{item.file_id}}" data-file="{{item}}" bindtap="previewFile">{{item.original_name}} · 预览</text>
+          <text wx:else data-path="{{item.path}}" bindtap="previewLocal">{{item.name}} · 预览</text>
+          <text class="file-remove" data-index="{{index}}" bindtap="removeReworkPhoto">移除</text>
+        </view>
       </view>
       <view class="action-bar">
         <button class="outline" bindtap="closeRework">取消</button>
@@ -223,7 +237,7 @@
         <text class="field-label">完工现场照片（必传，至少 1 张）</text>
         <button class="outline compact-button" bindtap="chooseResultPhotos">选择照片（{{resultFiles.length}}）</button>
         <view class="photo-row" wx:for="{{resultFiles}}" wx:key="path">
-          <text class="photo-name">{{item.name}}</text>
+          <text class="photo-name" data-path="{{item.path}}" bindtap="previewLocal">{{item.name}} · 预览</text>
           <text class="file-remove" data-index="{{index}}" bindtap="removeResultPhoto">移除</text>
         </view>
       </view>
@@ -246,22 +260,15 @@
         <textarea class="textarea" value="{{delayForm.reason}}" data-key="reason" bindinput="delayInput" placeholder="请填写延期原因" maxlength="500"/>
       </view>
       <view class="field">
-        <text class="field-label">预计完成时间（必填）</text>
-        <view class="range-grid">
-          <picker mode="date" value="{{delayForm.date}}" data-key="date" bindchange="delayInput">
-            <view><text class="range-label">日期</text><text class="range-date">{{delayForm.date || '选择日期'}}</text></view>
-          </picker>
-          <picker mode="time" value="{{delayForm.time}}" data-key="time" bindchange="delayInput">
-            <view><text class="range-label">时间</text><text class="range-date">{{delayForm.time || '选择时间'}}</text></view>
-          </picker>
-        </view>
-        <text class="field-hint">预计完成时间必须晚于当前维修期限。</text>
+        <text class="field-label">预计还需要多少分钟（必填）</text>
+        <input class="input" type="number" value="{{delayForm.requestedMinutes}}" data-key="requestedMinutes" bindinput="delayInput" placeholder="例如 180，按工作时段累计" />
+        <text class="field-hint">宿管批准后，系统从批准时刻起按工作时段计算新的维修截止时间。</text>
       </view>
       <view class="field">
         <text class="field-label">维修现场照片（必传，至少 1 张）</text>
         <button class="outline compact-button" bindtap="chooseDelayPhotos">选择照片（{{delayFiles.length}}）</button>
         <view class="photo-row" wx:for="{{delayFiles}}" wx:key="path">
-          <text class="photo-name">{{item.name}}</text>
+          <text class="photo-name" data-path="{{item.path}}" bindtap="previewLocal">{{item.name}} · 预览</text>
           <text class="file-remove" data-index="{{index}}" bindtap="removeDelayPhoto">移除</text>
         </view>
       </view>

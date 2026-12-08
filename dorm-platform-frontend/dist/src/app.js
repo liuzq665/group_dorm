@@ -5,7 +5,7 @@ import { adminPages, adminAction, cascadeDirectoryFilters, cascadeResourceFilter
 export const API = '/api/v1';
 const roles = { STUDENT:'学生端', DORM_MANAGER:'宿管端', REPAIRER:'维修人员端', ADMIN:'系统管理员端' };
 const dashboardCharts=[];
-export const statuses = { DRAFT:'草稿', PENDING_REVIEW:'待审核', PENDING_EDIT:'待修改', UNDER_REVIEW:'审核中', PENDING_ASSIGN:'待派单', PENDING_ACCEPT:'待接单', ACCEPTED:'已接单', DELAYED:'维修延期', REPAIRED:'已维修', CONFIRMED:'已确认', ARCHIVED:'已归档', PENDING_MANUAL:'待人工处理', APPROVED:'已通过', COMPLETED:'已完成', CANCELLED:'已撤销', CLOSED:'已关闭', REJECTED:'已拒单', TIMEOUT:'接单超时', REPAIR_TIMEOUT:'维修超时', RETURNED:'退回修改', PENDING:'待处理' };
+export const statuses = { DRAFT:'草稿', PENDING_REVIEW:'待审核', PENDING_EDIT:'待修改', UNDER_REVIEW:'审核中', PENDING_ASSIGN:'待派单', PENDING_ACCEPT:'待接单', ACCEPTED:'维修中', DELAYED:'维修中 · 延期处理中', REPAIRED:'待学生确认', CONFIRMED:'已确认', ARCHIVED:'已归档', PENDING_MANUAL:'待人工关注', APPROVED:'已通过', COMPLETED:'已完成', CANCELLED:'已撤销', CLOSED:'已关闭', REJECTED:'已拒单', TIMEOUT:'接单超时', REPAIR_TIMEOUT:'维修超时', RETURNED:'退回修改', PENDING:'待处理' };
 function readStoredUser(){try{return JSON.parse(sessionStorage.getItem('dorm_user')||'null');}catch{try{sessionStorage.removeItem('dorm_user');}catch{}return null;}}
 export const state = { token:sessionStorage.getItem('dorm_token'), user:readStoredUser(), page:'dashboard', data:{} };
 export const role = () => state.user?.role;
@@ -56,7 +56,7 @@ function tableMarkup(rows,columns,actions,idKey,pageId,pageSizeOverride){
   const paginated=true;
   const pageCount=Math.max(1,Math.ceil(rows.length/pageSize));
   const activePage=Math.min(state.data.tablePages?.[pageId]||1,pageCount);
-  const body=rows.map((row,index)=>`<tr data-row-id="${esc(row[idKey])}" data-table-row-index="${index}" ${index<pageSize*(activePage-1)||index>=pageSize*activePage?'hidden':''}>${columns.map(([key,label])=>{const value=row[key],cell=key==='current_status'?status(value):key==='enabled_toggle'?`<button type="button" class="toggle-switch ${Number(row.enabled)===1?'is-on':''}" role="switch" aria-checked="${Number(row.enabled)===1}" aria-label="${Number(row.enabled)===1?'启用':'禁用'}" data-action="dictionary-enabled" data-id="${esc(row.work_type_id??row.category_id)}" data-type="${row.work_type_id?'work-types':'categories'}"><span></span></button>`:key==='enabled'?(Number(value)===1?'启用':'停用'):['on_duty','manager_on_duty'].includes(key)?(Number(value)===1?'在岗':'离岗'):key==='gender'?({MALE:'男',FEMALE:'女',OTHER:'其他'}[value]||'未填写'):key==='enrollment_status'?({ENROLLED:'在读',SUSPENDED:'休学',GRADUATED:'毕业',WITHDRAWN:'退学',UNKNOWN:'未登记'}[value]||'-'):esc(value??'-');return `<td data-label="${esc(label)}">${cell}</td>`;}).join('')}${actions?`<td data-label="操作"><div class="actions">${actions(row)||'-'}</div></td>`:''}</tr>`).join('');
+   const body=rows.map((row,index)=>`<tr data-row-id="${esc(row[idKey])}" data-table-row-index="${index}" ${index<pageSize*(activePage-1)||index>=pageSize*activePage?'hidden':''}>${columns.map(([key,label])=>{const value=row[key],cell=key==='work_info'?`<div class="repair-work-info"><span class="repair-order-no">${esc(row.order_no)}</span><strong>${esc(row.title)}</strong><span>${esc(row.student_name)} · ${esc(row.building_name)} ${esc(row.room_no)}室</span></div>`:key==='work_classification'?`<div class="repair-class-tags"><span class="tag ${Number(row.urgent)===1?'tag-danger':'tag-neutral'}">${Number(row.urgent)===1?'申急':'普通'}</span><span class="tag ${row.rework?'tag-warning':'tag-neutral'}">${row.rework?'重申':'新申'}</span>${row.delay_label?`<span class="tag tag-info">${esc(row.delay_label)}</span>`:''}</div>`:key==='current_progress'?`<div class="repair-progress">${row.progress_title?`<strong>${esc(row.progress_title)}</strong>`:''}<span>${esc(row.progress_detail||'-')}</span></div>`:key==='deadline_summary'?`<div class="repair-deadline-lines">${(row.deadline_lines||[]).map(line=>`<span class="${line.tone==='OVERDUE'?'is-overdue':line.tone==='NEAR'?'is-near':''}">${esc(line.text)}</span>`).join('')||'-'}</div>`:key==='current_status'?status(value):key==='enabled_toggle'?`<button type="button" class="toggle-switch ${Number(row.enabled)===1?'is-on':''}" role="switch" aria-checked="${Number(row.enabled)===1}" aria-label="${Number(row.enabled)===1?'启用':'禁用'}" data-action="dictionary-enabled" data-id="${esc(row.work_type_id??row.category_id)}" data-type="${row.work_type_id?'work-types':'categories'}"><span></span></button>`:key==='enabled'?(Number(value)===1?'启用':'停用'):['on_duty','manager_on_duty'].includes(key)?(Number(value)===1?'在岗':'离岗'):key==='gender'?({MALE:'男',FEMALE:'女',OTHER:'其他'}[value]||'未填写'):key==='enrollment_status'?({ENROLLED:'在读',SUSPENDED:'休学',GRADUATED:'毕业',WITHDRAWN:'退学',UNKNOWN:'未登记'}[value]||'-'):esc(value??'-');return `<td data-label="${esc(label)}">${cell}</td>`;}).join('')}${actions?`<td data-label="操作"><div class="actions">${actions(row)||'-'}</div></td>`:''}</tr>`).join('');
   const pagination=paginated&&rows.length>pageSize?`<div class="table-pagination"><span>共 ${rows.length} 条</span><div class="table-page-controls"><button type="button" class="secondary" data-table-page-step="-1" ${activePage===1?'disabled':''}>上一页</button><span data-table-page-label>${activePage} / ${pageCount}</span><input class="table-page-input" data-table-page-input type="number" min="1" max="${pageCount}" step="1" value="${activePage}" aria-label="跳转到页码"><button type="button" class="secondary" data-table-page-jump>跳转</button><button type="button" class="secondary" data-table-page-step="1" ${activePage===pageCount?'disabled':''}>下一页</button></div></div>`:'';
   return `<div class="table-wrap table-component" data-table-id="${esc(pageId)}" data-table-page-size="${pageSize}"><table class="table"><thead><tr>${columns.map(([,label])=>`<th>${label}</th>`).join('')}${actions?'<th>操作</th>':''}</tr></thead><tbody>${body}</tbody></table>${pagination}</div>`;
 }
@@ -91,9 +91,48 @@ function applyTablePage(component){
   allRows.forEach(row=>row.hidden=!visible.has(row));
   const pagination=component.querySelector('.table-pagination');
   if(pagination){pagination.querySelector(':scope > span').textContent=`共 ${matching.length} 条`;pagination.querySelector('[data-table-page-label]').textContent=`${page} / ${pageCount}`;pagination.querySelector('[data-table-page-input]').value=String(page);pagination.querySelector('[data-table-page-input]').max=String(pageCount);pagination.querySelector('[data-table-page-step="-1"]').disabled=page===1;pagination.querySelector('[data-table-page-step="1"]').disabled=page===pageCount;}
-  const table=component.querySelector('.role-table,.resource-table,.message-table,.bulk-table')||component;
-  const all=table.querySelector('[data-select-all],[data-resource-select-all],[data-message-select-all],[data-bulk-select-all]'),inputs=[...table.querySelectorAll('[data-select-row],[data-resource-select-row],[data-message-select-row],[data-bulk-select-row]')].filter(input=>!input.closest('tr').hidden),count=inputs.filter(input=>input.checked).length;
-  if(all){all.checked=inputs.length>0&&count===inputs.length;all.indeterminate=count>0&&count<inputs.length;}
+  updateSelectAllState(component,matching);
+}
+const selectionRowSelector='[data-select-row],[data-resource-select-row],[data-message-select-row],[data-bulk-select-row]';
+const selectionAllSelector='[data-select-all],[data-resource-select-all],[data-message-select-all],[data-bulk-select-all]';
+function updateSelectAllState(component,matchingRows){
+ const master=component.querySelector(selectionAllSelector);
+ if(!master)return;
+ const inputs=matchingRows.map(row=>row.querySelector(selectionRowSelector)).filter(Boolean),selected=inputs.filter(input=>input.checked).length;
+ master.checked=inputs.length>0&&selected===inputs.length;
+ master.indeterminate=selected>0&&selected<inputs.length;
+ master.disabled=inputs.length===0;
+}
+function bindSelectableTables(){
+ document.querySelectorAll('.bulk-table,.resource-table,.message-table,.role-table').forEach(component=>{
+  const type=component.dataset.bulkType||component.dataset.resourceType||(component.classList.contains('message-table')?'messages':'');
+  const inputs=[...component.querySelectorAll(selectionRowSelector)];
+  if(type){
+   state.data.bulkSelections??={};
+   state.data.bulkSelections[type]??=[];
+   const selected=new Set(state.data.bulkSelections[type].map(String));
+   inputs.forEach(input=>input.checked=selected.has(input.value));
+  }
+  const master=component.querySelector(selectionAllSelector);
+  master?.setAttribute('aria-label','全选当前筛选结果（含其他分页）');
+  master?.setAttribute('title','选择当前筛选结果中的全部记录，包括其他分页');
+  component.addEventListener('change',event=>{
+   const rows=[...component.querySelectorAll('tbody tr')],query=component.dataset.tableQuery||'';
+   const matchingRows=rows.filter(row=>row.textContent.toLowerCase().includes(query));
+   if(event.target.matches(selectionAllSelector)){
+    matchingRows.forEach(row=>{const input=row.querySelector(selectionRowSelector);if(input)input.checked=event.target.checked;});
+   }
+   if(type){
+    const previous=new Set(state.data.bulkSelections[type]||[]),rowIds=new Set(inputs.map(input=>input.value));
+    rowIds.forEach(id=>previous.delete(id));
+    inputs.filter(input=>input.checked).forEach(input=>previous.add(input.value));
+    state.data.bulkSelections[type]=[...previous];
+   }
+   updateSelectAllState(component,matchingRows);
+  });
+  const rows=[...component.querySelectorAll('tbody tr')],query=component.dataset.tableQuery||'';
+  updateSelectAllState(component,rows.filter(row=>row.textContent.toLowerCase().includes(query)));
+ });
 }
 export function filterTableComponents(query,root=document){
   root.querySelectorAll('.table-component').forEach(component=>{component.dataset.tableQuery=query.toLowerCase();state.data.tablePages??={};state.data.tablePages[component.dataset.tableId]=1;applyTablePage(component);});
@@ -106,16 +145,50 @@ export function table(rows,columns,actions=()=>'',idKey='id',pageSizeOverride){
 export function modal(title,html,onSubmit,submitLabel='保存',stack=false){
   if(!stack)document.querySelector('dialog')?.remove();
   const dialog=document.createElement('dialog');dialog.className=onSubmit&&html.length<=320&&!/<(input|select|textarea|table|img|iframe|fieldset|video)\b/i.test(html)?'dialog dialog-compact':'dialog';
-  dialog.innerHTML=`<form id="dialog-form"><header class="dialog-header"><h2>${esc(title)}</h2><button type="button" class="icon-button" title="关闭" aria-label="关闭">&times;</button></header><div class="dialog-body">${html}</div><p class="error" role="alert"></p><footer class="dialog-footer">${onSubmit?`<button class="primary" type="submit">${submitLabel}</button>`:''}<button type="button" class="secondary" data-close>${stack?'返回详情':'关闭'}</button></footer></form>`;
+  dialog.innerHTML=`<form id="dialog-form"><header class="dialog-header"><h2>${esc(title)}</h2><button type="button" class="icon-button" title="关闭" aria-label="关闭">&times;</button></header><div class="dialog-body">${html}</div><p class="error" role="alert"></p><footer class="dialog-footer">${onSubmit?`<button class="primary" type="submit">${submitLabel}</button>`:''}<button type="button" class="secondary" data-close>${stack?'返回':'关闭'}</button></footer></form>`;
   document.body.append(dialog);dialog.showModal();
+  const photosInput=dialog.querySelector('input[name="photos"]');
+  if(photosInput){
+    const previews=document.createElement('div');
+    previews.className='photo-list selected-photo-list';
+    photosInput.closest('label').after(previews);
+    photosInput.addEventListener('change',()=>{
+      previews.querySelectorAll('img').forEach(img=>URL.revokeObjectURL(img.src));
+      previews.replaceChildren();
+      for(const file of photosInput.files){
+        const img=document.createElement('img');
+        img.src=URL.createObjectURL(file);
+        img.alt=file.name;
+        img.tabIndex=0;
+        previews.append(img);
+      }
+    });
+  }
+  dialog.addEventListener('keydown',event=>{
+    if((event.key==='Enter'||event.key===' ') && event.target.matches('.photo-list img')){
+      event.preventDefault();
+      event.target.click();
+    }
+  });
+  dialog.addEventListener('click', event => {
+    const image = event.target.closest('.photo-list img');
+    if (!image?.src) return;
+    event.preventDefault();
+    const preview = modal(image.alt || '现场照片', '<img class="attachment-preview-image" alt="">', null, '保存', true);
+    // The parent dialog owns the image URL and may open it again.
+    const enlarged = preview.querySelector('img');
+    enlarged.src = image.src;
+    enlarged.alt = image.alt;
+    preview.onclose = () => preview.remove();
+  });
   bindTablePagination(dialog);
   dialog.querySelectorAll('[data-close],.icon-button').forEach(b=>b.onclick=()=>dialog.close());
   dialog.onclose=()=>{dialog.querySelectorAll('img,iframe').forEach(i=>{if(i.src.startsWith('blob:'))URL.revokeObjectURL(i.src);});dialog.remove();};
   dialog.querySelector('form').onsubmit=async event=>{event.preventDefault();if(!onSubmit)return;const submit=dialog.querySelector('[type=submit]');submit.disabled=true;try{const result=await onSubmit(Object.fromEntries(new FormData(event.currentTarget)),event.currentTarget);dialog.close();await render();notify(typeof result==='string'?result:'操作成功');}catch(error){dialog.querySelector('[role=alert]').textContent=error.message;}finally{submit.disabled=false;}};
   return dialog;
 }
-export const photoField=(required=false)=>`<label class="field"><span>现场照片</span><input name="photos" type="file" accept="image/png,image/jpeg" multiple ${required?'required':''}></label>`;
-export async function upload(form){const ids=[];for(const selectedFile of form.elements.photos?.files||[]){const file=await normalizeImageUpload(selectedFile),body=new FormData();body.set('file',file);ids.push((await api('/files',{method:'POST',body})).fileId);}return ids;}
+export const photoField=(required=false,label=`现场照片（最多8张）`)=>`<label class="field"><span>${esc(label)}</span><input name="photos" type="file" accept="image/png,image/jpeg" multiple ${required?'required':''}></label>`;
+export async function upload(form){const selectedFiles=[...(form.elements.photos?.files||[])];if(selectedFiles.length>8)throw new Error('现场照片最多上传8张');const ids=[];for(const selectedFile of selectedFiles){const file=await normalizeImageUpload(selectedFile),body=new FormData();body.set('file',file);ids.push((await api('/files',{method:'POST',body})).fileId);}return ids;}
 export async function normalizeImageUpload(file){
  if(!file.type.startsWith('image/')&&!/\.(png|jpe?g|gif|webp|bmp|avif|heic|heif|svg)$/i.test(file.name))return file;
  let bitmap;try{bitmap=await createImageBitmap(file);}catch{throw new Error(`无法解码图片：${file.name}`);}
@@ -129,25 +202,30 @@ export async function normalizeImageUpload(file){
  if(blob.size>limit)throw new Error(`图片压缩后仍超过5MB，请重新选择：${file.name}（${(blob.size/1048576).toFixed(1)}MB）`);
  const stem=file.name.replace(/\.[^.]+$/,'');return new File([blob],`${stem}.${type==='image/png'?'png':'jpg'}`,{type});
 }
-export async function photos(dialog,items){const target=dialog.querySelector('.photo-list');if(!target||!items.length)return;for(const file of items){const response=await fetch(`${API}/files/${file.file_id}`,{headers:{Authorization:`Bearer ${state.token}`}});if(!response.ok){const error=document.createElement('p');error.className='error';error.textContent=`图片 ${file.original_name||file.file_id} 加载失败（${response.status}）`;target.append(error);continue;}const image=new Image();image.alt=file.original_name;image.src=URL.createObjectURL(await response.blob());target.append(image);}}
+export async function photos(dialog,items,selector='.photo-list'){const target=dialog.querySelector(selector);if(!target)return;if(!items.length){target.textContent='暂无照片或附件';return;}for(const file of items){const response=await fetch(`${API}/files/${file.file_id}`,{headers:{Authorization:`Bearer ${state.token}`}});if(!response.ok){const error=document.createElement('p');error.className='error';error.textContent=`图片 ${file.original_name||file.file_id} 加载失败（${response.status}）`;target.append(error);continue;}const image=new Image();image.tabIndex=0;image.alt=file.original_name||'现场照片';image.src=URL.createObjectURL(await response.blob());target.append(image);}}
 export function download(name,data,type='application/json'){const url=URL.createObjectURL(new Blob([typeof data==='string'?data:JSON.stringify(data,null,2)],{type}));const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 export function selectedRows(type,rows,idKey){const ids=state.data.bulkSelections?.[type]||[],resources=[...document.querySelectorAll(`.resource-table[data-resource-type="${CSS.escape(type)}"] [data-resource-select-row]:checked`)].map(input=>input.value),selected=ids.length?ids:resources;return selected.length?rows.filter(row=>selected.includes(String(row[idKey]))):rows;}
 export function selectableRowsTable(rows,columns,actions,idKey,type,pageSize){
  const html=table(rows,columns,actions,idKey,pageSize);
- return html.replace('<thead><tr>','<thead><tr><th class="select-col"><input type="checkbox" data-bulk-select-all aria-label="选择本页"></th>')
+ return html.replace('<thead><tr>','<thead><tr><th class="select-col"><input type="checkbox" data-bulk-select-all aria-label="全选当前筛选结果（含其他分页）"></th>')
   .replace(/(<tr data-row-id="([^"]*)"[^>]*>)/g,(_,row,id)=>`${row}<td class="select-col"><input type="checkbox" data-bulk-select-row value="${esc(id)}" aria-label="选择记录"></td>`)
   .replace('<div class="table-wrap table-component"',`<div class="table-wrap table-component bulk-table" data-bulk-type="${esc(type)}"`);
 }
 const titles={dashboard:'工作台',repairs:'报修管理',repairHistory:'报修历史',repairerStats:'维修记录统计',repairerRejects:'拒单记录',repairerAcceptTimeouts:'接单超时记录',repairerRepairTimeouts:'超时未修好记录',repairerDelays:'延期记录',repairerReworks:'重修工单记录',stay:'假期留宿',staySchool:'全校留宿',stayManager:'全楼留宿',stayHistory:'留宿历史',accommodation:'住宿分配',accommodationHistory:'住宿历史',studentAccommodationHistory:'住宿历史',messages:'消息中心',buildings:'楼栋管理',rooms:'宿舍管理',beds:'床位管理',students:'学生管理',managers:'宿管管理',repairers:'维修人员管理',logs:'操作日志',profile:'个人信息',rules:'报修规则',data:'数据备份'};
 const navExpansion=new Map();
-const originalMenus=menus;
-menus=()=>originalMenus().map(item=>Array.isArray(item)||item.key!=='repair-records'?item:{...item,children:item.children.filter(([key])=>key!=='repairerStats')});
-function menus(){const common=[['messages','消息中心'],['profile','个人信息']];switch(role()){case 'STUDENT':return [...common,{key:'dorm',label:'住宿管理',children:[['accommodation','我的住宿'],['studentAccommodationHistory','住宿历史']]},{key:'repair',label:'报修管理',children:[['repairs','我的报修'],['repairHistory','报修历史']]},['stay','假期留宿']];case 'DORM_MANAGER':return [['dashboard','工作台'],...common,{key:'repair',label:'报修管理',children:[['repairs','全楼报修'],['repairHistory','报修历史']]},{key:'stay',label:'留宿管理',children:[['stayManager','全楼留宿'],['stayHistory','留宿历史']]},{key:'dorm',label:'住宿管理',children:[['rooms','宿舍管理'],['beds','床位管理'],['accommodationHistory','住宿历史']]},['students','学生管理']];case 'REPAIRER':return [['dashboard','工作台'],...common,['repairs','维修任务'],{key:'repair-records',label:'维修记录',children:[['repairerStats','统计概览'],['repairerRejects','拒单记录'],['repairerAcceptTimeouts','接单超时记录'],['repairerRepairTimeouts','超时未修好记录'],['repairerDelays','延期记录'],['repairerReworks','重修工单记录']]},['repairHistory','报修历史']];default:return [['dashboard','工作台'],...common,{key:'repair',label:'报修管理',children:[['repairs','全校报修'],['repairHistory','报修历史'],['rules','报修规则']]},{key:'stay',label:'留宿管理',children:[['staySchool','全校留宿'],['stayHistory','留宿历史']]},{key:'dorm',label:'住宿管理',children:[['buildings','楼栋管理'],['rooms','宿舍管理'],['beds','床位管理'],['accommodationHistory','住宿历史']]},{key:'roles',label:'角色管理',children:[['students','学生管理'],['managers','宿管管理'],['repairers','维修人员管理']]},['logs','操作日志'],['data','数据备份']];}}
+function menus(){const common=[['messages','消息中心'],['profile','个人信息']];switch(role()){case 'STUDENT':return [...common,{key:'dorm',label:'住宿管理',children:[['accommodation','我的住宿'],['studentAccommodationHistory','住宿历史']]},{key:'repair',label:'报修管理',children:[['repairs','我的报修'],['repairHistory','报修历史']]},['stay','假期留宿']];case 'DORM_MANAGER':return [['dashboard','工作台'],...common,{key:'repair',label:'报修管理',children:[['repairs','全楼报修'],['repairHistory','报修历史']]},{key:'stay',label:'留宿管理',children:[['stayManager','全楼留宿'],['stayHistory','留宿历史']]},{key:'dorm',label:'住宿管理',children:[['rooms','宿舍管理'],['beds','床位管理'],['accommodationHistory','住宿历史']]},['students','学生管理']];case 'REPAIRER':return [['dashboard','工作台'],...common,['repairs','维修任务'],{key:'repair-records',label:'维修记录',children:[['repairerStats','事件与评价统计'],['repairerRejects','拒单记录'],['repairerAcceptTimeouts','接单超时记录'],['repairerRepairTimeouts','超时未修好记录'],['repairerDelays','延期记录'],['repairerReworks','重修工单记录']]},['repairHistory','报修历史']];default:return [['dashboard','工作台'],...common,{key:'repair',label:'报修管理',children:[['repairs','全校报修'],['repairHistory','报修历史'],['rules','报修规则']]},{key:'stay',label:'留宿管理',children:[['staySchool','全校留宿'],['stayHistory','留宿历史']]},{key:'dorm',label:'住宿管理',children:[['buildings','楼栋管理'],['rooms','宿舍管理'],['beds','床位管理'],['accommodationHistory','住宿历史']]},{key:'roles',label:'角色管理',children:[['students','学生管理'],['managers','宿管管理'],['repairers','维修人员管理']]},['logs','操作日志'],['data','数据备份']];}}
 const originalMenusForAssistant=menus;
 menus=()=>[...originalMenusForAssistant(),['assistant','对话助手']];
 titles.assistant='对话助手';
 const assistantStorageKey=suffix=>`assistant_${role().toLowerCase()}_${suffix}`;
-function layout(content){document.querySelectorAll('.nav-group').forEach(group=>navExpansion.set(group.dataset.navGroup,group.open));const menu=menus().map(item=>Array.isArray(item)?`<button data-page="${item[0]}" class="${state.page===item[0]?'active':''}">${item[0]==='messages'&&Number(state.data.unreadCount)>0?`${item[1]}<span class="unread-badge">${state.data.unreadCount}</span>`:item[1]}</button>`:`<details class="nav-group" data-nav-group="${item.key}" ${navExpansion.get(item.key)?'open':''}><summary class="${item.children.some(([key])=>state.page===key)?'active':''}">${item.label}</summary><div class="nav-children">${item.children.map(([key,label])=>`<button data-page="${key}" class="${state.page===key?'active':''}">${label}</button>`).join('')}</div></details>`).join('');document.querySelector('#app').innerHTML=`<div class="shell ${role()==='ADMIN'?'admin-shell':''}"><aside class="sidebar"><h2>宿舍事务平台</h2><div class="role-tag">${roles[role()]}</div><nav class="nav">${menu}</nav><button class="logout" id="logout">退出登录</button></aside><main class="content"><div class="topbar"><div><div class="muted">${roles[role()]}</div><h1>${state.page==='repairs'?({STUDENT:'我的报修',DORM_MANAGER:'全楼报修',REPAIRER:'我的维修任务',ADMIN:'全校报修'}[role()]||titles[state.page]):titles[state.page]}</h1></div><span>${esc(state.user.name)}</span></div>${content}</main></div><div id="toast" class="toast" role="status" hidden></div>`;
+function layout(content){document.querySelectorAll('.nav-group').forEach(group=>navExpansion.set(group.dataset.navGroup,group.open));const menu=menus().map(item=>Array.isArray(item)?`<button data-page="${item[0]}" class="${state.page===item[0]?'active':''}">${item[0]==='messages'&&Number(state.data.unreadCount)>0?`${item[1]}<span class="unread-badge">${state.data.unreadCount}</span>`:item[1]}</button>`:`<details class="nav-group" data-nav-group="${item.key}" ${navExpansion.get(item.key)?'open':''}><summary class="${item.children.some(([key])=>state.page===key)?'active':''}">${item.label}</summary><div class="nav-children">${item.children.map(([key,label])=>`<button data-page="${key}" class="${state.page===key?'active':''}">${label}</button>`).join('')}</div></details>`).join('');document.querySelector('#app').innerHTML=`<div class="shell ${role()==='ADMIN'?'admin-shell':''}"><aside class="sidebar"><h2>宿舍事务平台</h2><div class="role-tag">${roles[role()]}</div><nav class="nav">${menu}</nav><button class="logout" id="logout">退出登录</button></aside><main class="content"><div class="topbar"><div><div class="muted">${roles[role()]}</div><h1>${state.page==='repairs'?({STUDENT:'我的报修',DORM_MANAGER:'全楼报修',REPAIRER:'我的维修任务',ADMIN:'全校报修'}[role()]||titles[state.page]):titles[state.page]}</h1></div><div class="account-tools"><button type="button" class="secondary" id="work-hours">工作时段</button><span>${esc(state.user.name)}</span></div></div>${content}</main></div><div id="toast" class="toast" role="status" hidden></div>`;
+ document.querySelector('#work-hours').onclick=async()=>{
+   try{
+     const schedule=await api('/repair-work-schedule');
+     const rows=lines=>lines.map(line=>{const [day,...periods]=line.split('　');return `<div><dt>${esc(day)}</dt><dd>${esc(periods.join('　'))}</dd></div>`;}).join('');
+     modal('报修工作时段',`<section class="work-calendar"><h3>今日安排 · ${esc(schedule.date)}</h3><p>${esc(schedule.hours)}</p><h3>常规安排</h3><dl>${rows(schedule.week)}</dl><h3>指定日期安排</h3><dl>${rows(schedule.exceptions)}</dl>${schedule.exceptions.length?'':'<p>暂无单独安排的日期。</p>'}<h3>时限计算</h3><p>审核、候派、接单和维修时限仅累计工作时段内的时间。休息期间暂停计时，下一工作时段继续累计。学生修改和验收期限按自然日计算。</p><p>以上为当前安排。已提交工单的本轮时限按提交时生效的安排计算。</p></section>`,null);
+   }catch(error){notify(error.message,true);}
+ };
  document.querySelectorAll('button[data-page]').forEach(b=>b.onclick=()=>{state.page=b.dataset.page;render();});document.querySelector('#logout').onclick=()=>modal('退出登录','确定退出当前账号吗？',async()=>{try{await post('/auth/logout');}finally{clearSession();}return '已退出登录';},'确认退出');
 }
 function login(error=''){document.querySelector('#app').innerHTML=`<div class="login"><form class="login-panel" id="login-form"><div class="brand-mark">宿</div><h1>宿舍事务平台</h1>${field('loginAccount','账号','text','')}${field('password','密码','password','')}<p class="error" role="alert">${esc(error)}</p><button class="primary full">登录</button></form></div>`;document.querySelector('#login-form').onsubmit=async e=>{e.preventDefault();const button=e.currentTarget.querySelector('button');button.disabled=true;try{const data=await post('/auth/login',Object.fromEntries(new FormData(e.currentTarget)));state.token=data.token;state.user=data.user;sessionStorage.setItem('dorm_token',data.token);sessionStorage.setItem('dorm_user',JSON.stringify(data.user));state.page=data.user.role==='STUDENT'?'repairs':'dashboard';await render();}catch(e){login(e.message);}};}
@@ -192,10 +270,10 @@ const pages={...adminPages,repairs:repairPage,repairHistory:repairHistoryPage,re
    const ratingFilters=`${select('repairerRatingYear','年份',yearItems,ratingYear,false,false)}${monthSelect('repairerRatingMonth','月份',ratingYear,ratingMonth)}`;
    repairerCharts=`<div class="dashboard-chart-grid"><article class="dashboard-chart-panel dashboard-wide"><div class="toolbar"><h2>个人工单记录</h2><div class="dashboard-chart-filters">${recordFilters}</div></div><p class="dashboard-chart-note">统计派给当前维修人员的拒单、接单超时、维修超时、延期申请和重修事件；范围：${periodLabel(eventYear,eventMonth)}。</p><div id="repairer-record-chart" class="dashboard-chart"></div></article><article class="dashboard-chart-panel dashboard-wide"><div class="toolbar"><h2>个人维修评价</h2><div class="dashboard-chart-filters">${ratingFilters}</div></div><p class="dashboard-chart-note">只统计当前维修人员收到的已提交评价，未评价工单不计入；按选定年月汇总综合平均评分。</p><p class="dashboard-rating-summary">${(stats.ratingSummary||{evaluationCount:0}).evaluationCount} 条评价 · ${periodLabel(ratingYear,ratingMonth)}综合评分 ${Number((stats.ratingSummary||{averageScore:0}).averageScore||0).toFixed(2)} / 5</p><div id="repairer-evaluation-chart" class="dashboard-chart"></div></article></div>`;
   }
-  const groups=[...(role()==='REPAIRER'?[]:[['repair','报修']]),...(role()==='REPAIRER'?[]:[['stay','留宿']]),['message','消息']];const statusGroups=`<section id="dashboard-top" class="dashboard-status-groups">${groups.map(([group,label])=>{const items=group==='repair'?[['PENDING_REVIEW','待审核'],['PENDING_MANUAL','待人工处理'],['PENDING_ACCEPT','待接单'],['IN_REPAIR','维修中'],['PENDING_CONFIRM','待确认'],['COMPLETED','已完成'],['ARCHIVED','已归档']].map(([status,title])=>[title,(d.repairStatus||[]).find(row=>row.status===status)?.total||0]):group==='stay'?[['stayApproved','当前通过'],['stayCompleted','历史完成'],['stayOpen','开放批次']].map(([key,title])=>[title,d[key]??0]):[['未读消息',d.unread??0]];return `<article class="dashboard-status-group"><h2>${label}</h2>${group==='repair'?'<p class="dashboard-chart-note">以下为当前账号数据范围内各工单当前状态数量，排除草稿和待修改工单。</p>':''}${group==='stay'?'<p class="dashboard-chart-note">以下留宿人数按当前账号数据范围统计；开放批次为当前可申请批次数。</p>':''}<div class="dashboard-status-items">${items.map(([title,value])=>`<div class="stat"><span class="muted">${title}</span><strong>${value??0}</strong></div>`).join('')}</div></article>`;}).join('')}</section>`;
+  const groups=[...(role()==='REPAIRER'?[]:[['repair','报修']]),...(role()==='REPAIRER'?[]:[['stay','留宿']]),['message','消息']];const statusGroups=`<section id="dashboard-top" class="dashboard-status-groups">${groups.map(([group,label])=>{const items=group==='repair'?[['PENDING_REVIEW','待审核'],['PENDING_ASSIGN','待派单'],['PENDING_MANUAL','待人工处理'],['PENDING_ACCEPT','待接单'],['IN_REPAIR','维修中'],['PENDING_CONFIRM','待确认'],['COMPLETED','已完成'],['ARCHIVED','已归档']].map(([status,title])=>[title,(d.repairStatus||[]).find(row=>row.status===status)?.total||0]):group==='stay'?[['stayApproved','当前通过'],['stayCompleted','历史完成'],['stayOpen','开放批次']].map(([key,title])=>[title,d[key]??0]):[['未读消息',d.unread??0]];return `<article class="dashboard-status-group"><h2>${label}</h2>${group==='repair'?'<p class="dashboard-chart-note">以下为当前账号数据范围内各工单当前状态数量，排除草稿和待修改工单。</p>':''}${group==='stay'?'<p class="dashboard-chart-note">以下留宿人数按当前账号数据范围统计；开放批次为当前可申请批次数。</p>':''}<div class="dashboard-status-items">${items.map(([title,value])=>`<div class="stat"><span class="muted">${title}</span><strong>${value??0}</strong></div>`).join('')}</div></article>`;}).join('')}</section>`;
   return `<div class="dashboard-layout ${role()==='REPAIRER'?'repairer-dashboard':''}"><div class="dashboard-main">${statusGroups}${repairerOverview}${managerEval}${charts}${managerCharts}${repairerCharts}</div></div>`;
  },
- async profile(){const p=await api('/profile');state.data.profile=p;const fields=[['姓名',p.real_name],['账号',p.login_account],['联系电话',p.phone],['性别',({MALE:'男',FEMALE:'女'})[p.gender]||'未填写'],['生日',p.birth_date],...(p.role_code==='STUDENT'?[['学号',p.student_no],['学院',p.department_name],['专业',p.major_name],['年级',p.grade],['班级',p.class_name],['学籍状态',p.enrollment_status]]:[]),...(['DORM_MANAGER','REPAIRER','ADMIN'].includes(p.role_code)?[['工号',p.employee_no],['入职时间',p.hire_date]]:[]),...(p.role_code==='DORM_MANAGER'?[['负责楼栋',p.manager_buildings]]:[]),...(p.role_code==='REPAIRER'?[['负责工种',p.work_types],['负责楼栋',p.repairer_buildings],['在岗状态',Number(p.on_duty)?'在岗':'离岗']]:[]),['账号状态',Number(p.enabled)?'启用':'停用'],['创建时间',p.account_created_at||p.created_at],['更新时间',p.account_updated_at||p.updated_at]];return `<section class="panel"><div class="toolbar"><h3>个人资料</h3><div class="actions">${button('编辑资料','profile-edit')}${button('修改密码','password')}</div></div><dl class="profile-grid">${fields.map(([label,value])=>`<div><dt>${label}</dt><dd>${esc(value??'未填写')}</dd></div>`).join('')}</dl></section>`;},
+ async profile(){const [p,notifications]=await Promise.all([api('/profile'),api('/notifications/preferences')]);state.data.profile=p;state.data.notificationPreferences=notifications;const fields=[['姓名',p.real_name],['账号',p.login_account],['联系电话',p.phone],['性别',({MALE:'男',FEMALE:'女'})[p.gender]||'未填写'],['生日',p.birth_date],...(p.role_code==='STUDENT'?[['学号',p.student_no],['学院',p.department_name],['专业',p.major_name],['年级',p.grade],['班级',p.class_name],['学籍状态',p.enrollment_status]]:[]),...(['DORM_MANAGER','REPAIRER','ADMIN'].includes(p.role_code)?[['工号',p.employee_no],['入职时间',p.hire_date]]:[]),...(p.role_code==='DORM_MANAGER'?[['负责楼栋',p.manager_buildings]]:[]),...(p.role_code==='REPAIRER'?[['负责工种',p.work_types],['负责楼栋',p.repairer_buildings],['在岗状态',Number(p.on_duty)?'在岗':'离岗']]:[]),['账号状态',Number(p.enabled)?'启用':'停用'],['创建时间',p.account_created_at||p.created_at],['更新时间',p.account_updated_at||p.updated_at]];const n=notifications||{};const smsState=n.smsConfigured?(n.smsEnabled?'已开启':'未开启'):'未配置';const wechatState=n.wechatConfigured?(n.wechatBound?(n.wechatEnabled?'已开启':'已绑定，未开启'):'未绑定'):'未配置';return `<section class="panel"><div class="toolbar"><h3>个人资料</h3><div class="actions">${button('编辑资料','profile-edit')}${button('修改密码','password')}</div></div><dl class="profile-grid">${fields.map(([label,value])=>`<div><dt>${label}</dt><dd>${esc(value??'未填写')}</dd></div>`).join('')}</dl></section><section class="panel"><div class="toolbar"><h3>消息提醒</h3><span class="muted">站内消息始终保留；外部提醒需要配置并授权。</span></div><dl class="profile-grid"><div><dt>短信提醒</dt><dd>${smsState}</dd></div><div><dt>微信订阅</dt><dd>${wechatState}</dd></div></dl><div class="actions notification-actions">${n.smsConfigured&&n.phoneAvailable?button(n.smsEnabled?'关闭短信':'开启短信','notification-sms'):''}${n.wechatConfigured?(n.wechatBound?button(n.wechatEnabled?'关闭微信订阅':'开启微信订阅','notification-wechat'):button('绑定微信并订阅','notification-wechat-bind')):''}</div></section>`;},
  async messages(){
   const admin=role()==='ADMIN';
   const sourceOptions=[['ALL','全部'],...(admin?[['SYSTEM','系统通知'],['DORM_MANAGER','宿管发布'],['MINE','我发布的']]:role()==='DORM_MANAGER'?[['SYSTEM','系统通知'],['ADMIN','系统管理员发布'],['MINE','我发布的']]:[['SYSTEM','系统通知'],['ADMIN','系统管理员发布'],['DORM_MANAGER','宿管发布']])];
@@ -210,7 +288,7 @@ const pages={...adminPages,repairs:repairPage,repairHistory:repairHistoryPage,re
   const showRead=!(f.sender==='MINE'||(admin&&f.sender==='DORM_MANAGER'));
   const columns=[['source_label','通知来源'],['publisher_name','发布人'],['building_names','楼栋'],['title','标题'],['attachment_names','附件'],['created_at','时间'],['read_label','阅读状态']];
   let messageTable=table(rows,columns,r=>`${button('查看详情','message-detail',r.message_id)}${r.is_recipient&&!r.read_at&&(!admin||r.source_label==='系统通知')?button('标为已读','read-message',r.message_id):''}${String(r.publisher_user_id)===String(state.user.id)&&(r.delivered_at==null)?button('编辑并重新发布','message-republish',r.message_id):''}${String(r.publisher_user_id)===String(state.user.id)&&r.delivered_at!=null?button('撤回','message-withdraw',r.message_id):''}${button('删除','message-delete',r.message_id)}`,'message_id',8);
-  if(rows.length)messageTable=messageTable.replace('<div class="table-wrap table-component"','<div class="table-wrap table-component message-table"').replace('<thead><tr>','<thead><tr><th class="select-col"><input type="checkbox" data-message-select-all aria-label="全选消息"></th>').replace(/(<tr data-row-id="([^"]*)"[^>]*>)/g,(_,row,id)=>`${row}<td class="select-col"><input type="checkbox" data-message-select-row value="${esc(id)}" aria-label="选择消息"></td>`);
+  if(rows.length)messageTable=messageTable.replace('<div class="table-wrap table-component"','<div class="table-wrap table-component message-table"').replace('<thead><tr>','<thead><tr><th class="select-col"><input type="checkbox" data-message-select-all aria-label="全选当前筛选结果（含其他分页）"></th>').replace(/(<tr data-row-id="([^"]*)"[^>]*>)/g,(_,row,id)=>`${row}<td class="select-col"><input type="checkbox" data-message-select-row value="${esc(id)}" aria-label="选择消息"></td>`);
   return `<section class="panel"><div class="toolbar"><h3>站内消息</h3><div class="actions">${button('批量标为已读','message-mark-selected')}${button('批量删除','message-delete-selected')}${['ADMIN','DORM_MANAGER'].includes(role())?button('发布消息','publish-message'):''}</div></div>${sourceTabs}<form id="message-filter-form" class="filter-grid">${showRead?select('read','阅读状态',[['unread','未读'],['read','已读'],['','全部']],f.read,false,false):''}${admin&&f.sender==='DORM_MANAGER'?field('publisher','宿管姓名','search',f.publisher||'',false):''}${role()==='REPAIRER'?select('building','楼栋',[['','全部楼栋'],...buildings.map(b=>[b.building_id,b.building_name])],f.building||'',false,false):''}${field('from','开始日期','date',f.from||'',false)}${field('to','结束日期','date',f.to||'',false)}${admin?select('building','楼栋',[['','全部楼栋'],...buildings.map(b=>[b.building_id,b.building_name])],f.building||'',false,false):''}<div class="filter-actions"><button class="primary">查询</button><button type="reset" class="secondary" data-filter-clear="message-filter-form">清空</button></div></form>${messageTable}</section>`;
  }
 };
@@ -237,6 +315,7 @@ function alignTableOperations(root=document){
  root.querySelectorAll('.table-component').forEach(component=>{
   const table=component.querySelector('.table');
   if(!table)return;
+  if(component.matches('.repair-orders-student'))return;
   const headerRow=table.tHead?.rows[0];
   const heading=headerRow?.cells[headerRow.cells.length-1];
   const cells=[...table.querySelectorAll('tbody tr > td:last-child')];
@@ -282,6 +361,10 @@ let renderId=0;
 export async function render(){
  if(!state.token||!state.user){login();return;}
  if(role()==='STUDENT'&&state.page==='dashboard')state.page='repairs';
+  const activeRepairFilter=document.activeElement?.closest?.('#repair-filter-form,#repair-history-filter-form');
+  const activeField=document.activeElement;
+  const supportsSelection=activeField?.tagName==='TEXTAREA'||['text','search','tel','url','password'].includes(activeField?.type);
+  const repairFocus=activeRepairFilter?{form:activeRepairFilter.id,name:activeField.name,start:supportsSelection?activeField.selectionStart:null,end:supportsSelection?activeField.selectionEnd:null}:null;
  const scrollPosition=window.scrollY;
  disposeDashboardCharts();
  const current=++renderId;
@@ -292,6 +375,7 @@ export async function render(){
   state.data.unreadCount=(await api('/messages/unread-count')).count;
   if(current!==renderId||!state.token)return;
   layout(html);
+   if(repairFocus?.name){const field=document.querySelector(`#${repairFocus.form} [name="${CSS.escape(repairFocus.name)}"]`);if(field){field.focus({preventScroll:true});if(Number.isInteger(repairFocus.start)&&typeof field.setSelectionRange==='function')field.setSelectionRange(repairFocus.start,repairFocus.end);}}
   const assistantTranscript=document.querySelector('#assistant-transcript');if(assistantTranscript)assistantTranscript.scrollTop=assistantTranscript.scrollHeight;
   const assistantForm=document.querySelector('#assistant-form');if(assistantForm)assistantForm.onsubmit=async event=>{event.preventDefault();const textarea=assistantForm.elements.content,sendButton=assistantForm.querySelector('[type="submit"]'),errorNode=document.querySelector('#assistant-error'),content=textarea.value.trim();if(!content)return;sendButton.disabled=true;errorNode.textContent='';try{const history=(state.data.assistantMessages||[]).slice(-38).map(item=>item.role==='assistant'?{...item,content:assistantText(item.content)}:item);const result=await post('/assistant/messages',{conversationId:state.data.assistantConversationId||'',content,history});state.data.assistantConversationId=result.conversationId;state.data.assistantMessages??=[];state.data.assistantMessages.push({role:'user',content},{role:'assistant',content:assistantText(result.reply)});if(state.data.assistantMessages.length>40)state.data.assistantMessages.splice(0,state.data.assistantMessages.length-40);sessionStorage.setItem(assistantStorageKey('conversation'),state.data.assistantConversationId);sessionStorage.setItem(assistantStorageKey('messages'),JSON.stringify(state.data.assistantMessages));assistantForm.reset();const transcript=document.querySelector('#assistant-transcript');transcript.innerHTML=state.data.assistantMessages.map(item=>`<article class="assistant-message ${item.role==='user'?'assistant-user':'assistant-bot'}"><div>${item.role==='user'?'我':'助手'}</div><div class="assistant-message-content">${item.role==='assistant'?assistantMarkup(assistantText(item.content)):`<p>${esc(item.content)}</p>`}</div></article>`).join('');transcript.scrollTop=transcript.scrollHeight;}catch(error){errorNode.textContent=error.message;}finally{sendButton.disabled=false;textarea.focus();}};
   document.querySelector('#assistant-clear')?.addEventListener('click',async event=>{const button=event.currentTarget;button.disabled=true;try{if(state.data.assistantConversationId)await api(`/assistant/conversations/${encodeURIComponent(state.data.assistantConversationId)}`,{method:'DELETE'});delete state.data.assistantConversationId;state.data.assistantMessages=[];sessionStorage.removeItem(assistantStorageKey('conversation'));sessionStorage.removeItem(assistantStorageKey('messages'));await render();notify('对话已清空');}catch(error){notify(error.message,true);}finally{button.disabled=false;}});
@@ -309,8 +393,8 @@ export async function render(){
     if(a==='read-message'){await post(`/messages/${id}/read`);await render();}
     else if(a==='repair-history-back'){state.page='repairs';await render();}
     else if(a==='stay-history-open'){state.data.stayHistoryReturn=state.page;state.page='stayHistory';await render();}
-    else if(a==='message-mark-selected'){const ids=[...document.querySelectorAll('.message-table [data-message-select-row]:checked')].map(input=>Number(input.value));if(!ids.length)throw new Error('请先勾选要标为已读的消息');await post('/messages/read',{ids});await render();notify(`已将 ${ids.length} 条消息标为已读`);}
-    else if(a==='message-delete-selected'){const ids=[...document.querySelectorAll('.message-table [data-message-select-row]:checked')].map(input=>Number(input.value));if(!ids.length)throw new Error('请先勾选要删除的消息');modal('批量删除消息',`将选中的 ${ids.length} 条消息从当前账号的消息列表移除。`,async()=>{const result=await api('/messages',{method:'DELETE',body:JSON.stringify({ids})});return `已删除 ${result.deletedCount} 条消息`;},'确认删除');}
+    else if(a==='message-mark-selected'){const ids=(state.data.bulkSelections?.messages||[...document.querySelectorAll('.message-table [data-message-select-row]:checked')].map(input=>input.value)).map(Number);if(!ids.length)throw new Error('请先勾选要标为已读的消息');await post('/messages/read',{ids});state.data.bulkSelections.messages=[];await render();notify(`已将 ${ids.length} 条消息标为已读`);}
+    else if(a==='message-delete-selected'){const ids=(state.data.bulkSelections?.messages||[...document.querySelectorAll('.message-table [data-message-select-row]:checked')].map(input=>input.value)).map(Number);if(!ids.length)throw new Error('请先勾选要删除的消息');modal('批量删除消息',`将选中的 ${ids.length} 条消息从当前账号的消息列表移除。`,async()=>{const result=await api('/messages',{method:'DELETE',body:JSON.stringify({ids})});state.data.bulkSelections.messages=[];return `已删除 ${result.deletedCount} 条消息`;},'确认删除');}
     else if(a==='message-delete'){modal('删除消息','将此消息从当前账号的消息列表移除。',async()=>{await api(`/messages/${id}`,{method:'DELETE'});return '消息已删除';},'确认删除');}
     else if(a==='message-withdraw'){modal('撤回消息','撤回后，所有接收人的消息中心都不再显示此消息。',async()=>{await post(`/messages/${id}/withdraw`);return '消息已撤回';},'确认撤回');}
     else if(a==='message-republish'){const row=state.data.messageRowsById?.[id];if(!row)throw new Error('消息不存在');modal('编辑并重新发布消息',field('title','标题','text',row.title||'')+field('content','内容','textarea',row.content||''),async d=>{await put(`/messages/${id}/republish`,d);await render();return '消息已重新发布';},'确认发布');}
@@ -334,6 +418,9 @@ export async function render(){
     else if(a==='log-detail'){const logs=await api('/admin/operation-logs');const row=logs.find(x=>String(x.log_id)===id);modal('操作日志详情',`<dl class="detail-grid">${[['操作人',row?.real_name],['操作角色',row?.role_label],['模块',row?.module_label],['动作',row?.action],['业务编号',row?.business_id],['结果',row?.result],['时间',row?.occurred_at]].map(([k,v])=>`<div><dt>${k}</dt><dd>${esc(v??'-')}</dd></div>`).join('')}</dl>`,null);}
     else if(a==='profile-edit'){const p=state.data.profile,gender=select('gender','性别',[['','未填写'],['MALE','男'],['FEMALE','女']],p.gender||'',false,false);const html=field('realName','姓名','text',p.real_name||'')+gender+field('birthDate','生日','date',p.birth_date||'',false)+field('phone','联系电话','tel',p.phone||'',false,contactAttrs)+(role()==='ADMIN'?field('hireDate','入职时间','date',p.hire_date||'',false):'');modal('编辑个人资料',html,async d=>{const updated=await put('/profile',d);state.user.name=updated.real_name;sessionStorage.setItem('dorm_user',JSON.stringify(state.user));return '个人资料已更新';});}
     else if(a==='password')modal('修改密码',field('oldPassword','原密码','password')+field('newPassword','新密码','password'),d=>put('/profile/password',d));
+    else if(a==='notification-sms'){const enabled=!state.data.notificationPreferences?.smsEnabled;state.data.notificationPreferences=await put('/notifications/preferences',{smsEnabled:enabled});await render();notify(enabled?'短信提醒已开启':'短信提醒已关闭');}
+    else if(a==='notification-wechat'){const enabled=!state.data.notificationPreferences?.wechatEnabled;state.data.notificationPreferences=await put('/notifications/preferences',{wechatEnabled:enabled});await render();notify(enabled?'微信订阅提醒已开启':'微信订阅提醒已关闭');}
+    else if(a==='notification-wechat-bind'){modal('绑定微信订阅','请在微信小程序端完成绑定和订阅授权。PC端不能直接读取微信授权凭据。',null);}
     else if(a==='publish-message'){
      const buildings=await api('/buildings');
      const admin=role()==='ADMIN';
@@ -343,39 +430,12 @@ export async function render(){
       recipientPicker+
       field('publishAt','发布时间','datetime-local','',false)+`<label class="field"><span>附件（单个不超过5MB）</span><input type="file" name="messageFiles" multiple></label>`,async(d,form)=>{const attachmentIds=[];for(const selectedFile of form.elements.messageFiles.files){const file=await normalizeImageUpload(selectedFile);const body=new FormData();body.set('file',file);attachmentIds.push((await api('/messages/files',{method:'POST',body})).fileId);}const selected=[...form.querySelectorAll('[name="buildingIds"]:checked')].map(x=>Number(x.value));if(!selected.length)throw new Error('至少选择一个楼栋');await post('/messages',{...d,buildingIds:selected,attachmentIds});state.data.messageFilters={...(state.data.messageFilters||{}),sender:'MINE'};return '通知已发布';});
       bindChoiceDropdown(dialog);
-    }else if(a.startsWith('repair-'))await repairAction(a,id,b);
+    }else if(a.startsWith('repair-')||a.startsWith('score-'))await repairAction(a,id,b);
     else if(a.startsWith('stay-'))await stayAction(a,id,b);
     else await adminAction(a,id,b);
    }catch(e){notify(e.message,true);}finally{b.disabled=false;}
   });
-  const roleTable=document.querySelector('.role-table');
-  if(roleTable){
-   roleTable.addEventListener('change',event=>{
-    const rows=[...roleTable.querySelectorAll('[data-select-row]')],all=roleTable.querySelector('[data-select-all]');
-    if(event.target.matches('[data-select-all]'))rows.filter(input=>!input.closest('tr').hidden).forEach(input=>input.checked=event.target.checked);
-    if(all){const visible=rows.filter(input=>!input.closest('tr').hidden),count=visible.filter(input=>input.checked).length;all.checked=visible.length>0&&count===visible.length;all.indeterminate=count>0&&count<visible.length;}
-   });
-  }
-   document.querySelectorAll('.resource-table').forEach(resourceTable=>resourceTable.addEventListener('change',event=>{
-   const rows=[...resourceTable.querySelectorAll('[data-resource-select-row]')],all=resourceTable.querySelector('[data-resource-select-all]');
-   if(event.target.matches('[data-resource-select-all]'))rows.filter(input=>!input.closest('tr').hidden).forEach(input=>input.checked=event.target.checked);
-   if(all){const visible=rows.filter(input=>!input.closest('tr').hidden),count=visible.filter(input=>input.checked).length;all.checked=visible.length>0&&count===visible.length;all.indeterminate=count>0&&count<visible.length;}
-  }));
-  document.querySelectorAll('.bulk-table').forEach(bulkTable=>{
-   const type=bulkTable.dataset.bulkType;state.data.bulkSelections??={};state.data.bulkSelections[type]??=[];
-   bulkTable.querySelectorAll('[data-bulk-select-row]').forEach(input=>input.checked=state.data.bulkSelections[type].includes(input.value));
-   bulkTable.addEventListener('change',event=>{
-    const rows=[...bulkTable.querySelectorAll('[data-bulk-select-row]')],all=bulkTable.querySelector('[data-bulk-select-all]');
-    if(event.target.matches('[data-bulk-select-all]'))rows.filter(input=>!input.closest('tr').hidden).forEach(input=>input.checked=event.target.checked);
-    state.data.bulkSelections[type]=rows.filter(input=>input.checked).map(input=>input.value);
-    if(all){const visible=rows.filter(input=>!input.closest('tr').hidden),count=visible.filter(input=>input.checked).length;all.checked=visible.length>0&&count===visible.length;all.indeterminate=count>0&&count<visible.length;}
-   });
-  });
-   document.querySelectorAll('.message-table').forEach(messageTable=>messageTable.addEventListener('change',event=>{
-    const rows=[...messageTable.querySelectorAll('[data-message-select-row]')],all=messageTable.querySelector('[data-message-select-all]');
-    if(event.target.matches('[data-message-select-all]'))rows.filter(input=>!input.closest('tr').hidden).forEach(input=>input.checked=event.target.checked);
-    if(all){const visible=rows.filter(input=>!input.closest('tr').hidden),count=visible.filter(input=>input.checked).length;all.checked=visible.length>0&&count===visible.length;all.indeterminate=count>0&&count<visible.length;}
-   }));
+  bindSelectableTables();
   document.querySelectorAll('[data-resource-filter]').forEach(form=>{
    form.onsubmit=event=>{
     event.preventDefault();const filters=Object.fromEntries(new FormData(form));
@@ -415,9 +475,36 @@ export async function render(){
   const repairerRecordFilter=document.querySelector('#repairer-record-filter-form');if(repairerRecordFilter){repairerRecordFilter.onsubmit=event=>{event.preventDefault();const filters=Object.fromEntries(new FormData(repairerRecordFilter));for(const[key,value]of Object.entries(filters))if(!value)delete filters[key];state.data.repairerRecordFilters??={};state.data.repairerRecordFilters[state.page]=filters;render();};repairerRecordFilter.querySelector('[data-filter-clear="repairer-record-filter-form"]')?.addEventListener('click',event=>{event.preventDefault();state.data.repairerRecordFilters??={};delete state.data.repairerRecordFilters[state.page];render();});}
   for(const [formId,key] of [['repair-filter-form','repairFilters'],['repair-history-filter-form','repairHistoryFilters'],['log-filter-form','logFilters'],['message-filter-form','messageFilters']]){
    const form=document.getElementById(formId);if(!form)continue;
-   form.onsubmit=event=>{event.preventDefault();const filters=Object.fromEntries(new FormData(form));if(formId==='message-filter-form')filters.sender=state.data.messageFilters?.sender||'SYSTEM';if(formId==='repair-filter-form'&&state.data.repairFilters?.status)filters.status=state.data.repairFilters.status;for(const [name,value] of Object.entries(filters))if(!value&&!(formId==='message-filter-form'&&name==='read'))delete filters[name];state.data[key]=filters;render();};
-   form.querySelector(`[data-filter-clear="${formId}"]`)?.addEventListener('click',event=>{event.preventDefault();state.data[key]=formId==='message-filter-form'?{read:'unread',sender:state.data.messageFilters?.sender||'SYSTEM'}:{};render();});
-   if(formId.startsWith('repair-'))form.addEventListener('change',event=>{if(event.target.name==='building')cascadeRepairFilters(form);});
+    let inputTimer;
+    const saveFilters=(focusTarget=document.activeElement)=>{
+     clearTimeout(inputTimer);
+     if(!form.isConnected)return;
+     const active=form.contains(focusTarget)?focusTarget:document.activeElement;
+     const focusName=formId.startsWith('repair-')&&form.contains(active)?active.name:'';
+     const selection=focusName&&'selectionStart' in active?[active.selectionStart,active.selectionEnd]:null;
+     const scrollTop=window.scrollY;
+     if(formId.startsWith('repair-')){state.data.tablePages??={};state.data.tablePages[formId==='repair-filter-form'?'repairs':'repair-history']=1;}
+     const filters=Object.fromEntries(new FormData(form));
+     if(formId==='message-filter-form')filters.sender=state.data.messageFilters?.sender||'SYSTEM';
+     if(formId==='repair-filter-form'&&state.data.repairFilters?.status)filters.status=state.data.repairFilters.status;
+     for(const [name,value] of Object.entries(filters))if(!value&&!(formId==='message-filter-form'&&name==='read'))delete filters[name];
+     state.data[key]=filters;
+     if(formId==='repair-filter-form')state.data.reuseRepairRows=true;
+     const update=render();
+     if(focusName)update.then(()=>{
+      const next=document.getElementById(formId)?.elements.namedItem(focusName);
+      if(!next)return;
+      next.focus({preventScroll:true});
+      if(selection&&typeof next.setSelectionRange==='function')next.setSelectionRange(...selection);
+      window.scrollTo(window.scrollX,scrollTop);
+     });
+    };
+    form.onsubmit=event=>{event.preventDefault();saveFilters(event.submitter||document.activeElement);};
+    form.querySelector(`[data-filter-clear="${formId}"]`)?.addEventListener('click',event=>{event.preventDefault();const status=formId==='repair-filter-form'?state.data.repairFilters?.status||'':'';state.data[key]=formId==='message-filter-form'?{read:'unread',sender:state.data.messageFilters?.sender||'SYSTEM'}:formId==='repair-filter-form'?{status}:{};render();});
+    if(formId.startsWith('repair-')){
+     form.addEventListener('input',event=>{if(event.target.tagName==='SELECT'||event.isComposing)return;clearTimeout(inputTimer);const target=event.target;inputTimer=setTimeout(()=>saveFilters(target),220);});
+     form.addEventListener('change',event=>{if(['building','workType'].includes(event.target.name))cascadeRepairFilters(form,event.target.name);saveFilters(event.target);});
+    }
   }
   for(const [name,key] of [['stayPeriod','stayPeriod'],['stayBatch','stayBatch'],['stayBuilding','stayBuilding'],['ratingPeriod','ratingPeriod']])document.querySelector(`[name="${name}"]`)?.addEventListener('change',event=>{state.data[key]=event.target.value;render();});
   for(const [name,key] of [['repairerEventYear','repairerEventYear'],['repairerEventMonth','repairerEventMonth'],['repairerRatingYear','repairerRatingYear'],['repairerRatingMonth','repairerRatingMonth']])document.querySelector(`[name="${name}"]`)?.addEventListener('change',event=>{state.data[key]=event.target.value;if(name.endsWith('Year')&&!event.target.value)state.data[key.replace('Year','Month')]='';render();});

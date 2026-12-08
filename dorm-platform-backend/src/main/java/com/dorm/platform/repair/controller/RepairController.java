@@ -8,6 +8,7 @@ import java.util.Map;
 public class RepairController {
  private final RepairService service;
  public RepairController(RepairService service){this.service=service;}
+ @GetMapping("/repair-work-schedule") public ApiResponse<?> workSchedule(){return ApiResponse.ok(service.currentWorkSchedule());}
  @GetMapping("/repair-catalog") public ApiResponse<?> catalog(@RequestAttribute CurrentUser currentUser){return ApiResponse.ok(service.catalog(currentUser));}
  @GetMapping("/repair-orders") public ApiResponse<?> list(@RequestAttribute CurrentUser currentUser,@RequestParam Map<String,String> filters){return ApiResponse.ok(service.list(currentUser,filters,false));}
  @GetMapping("/repair-history") public ApiResponse<?> history(@RequestAttribute CurrentUser currentUser,@RequestParam Map<String,String> filters){return ApiResponse.ok(service.list(currentUser,filters,true));}
@@ -23,11 +24,20 @@ public class RepairController {
  @PostMapping("/repair-orders/{id}/review") public ApiResponse<?> review(@RequestAttribute CurrentUser currentUser,@PathVariable long id,@RequestBody Map<String,Object>b){service.review(currentUser,id,b);return ApiResponse.ok();}
  @PostMapping("/repair-orders/{id}/dispatch") public ApiResponse<?> dispatch(@RequestAttribute CurrentUser currentUser,@PathVariable long id,@RequestBody Map<String,Object>b){service.dispatch(currentUser,id,b);return ApiResponse.ok();}
  @PostMapping("/repair-orders/{id}/retry") public ApiResponse<?> retry(@RequestAttribute CurrentUser currentUser,@PathVariable long id){service.retry(currentUser,id);return ApiResponse.ok();}
+ @PostMapping("/repair-orders/{id}/coordination") public ApiResponse<?> recordCoordination(@RequestAttribute CurrentUser currentUser,@PathVariable long id,@RequestBody Map<String,Object>b){service.recordCoordination(currentUser,id,b);return ApiResponse.ok();}
+ @PostMapping("/repair-orders/{id}/request-admin-dispatch") public ApiResponse<?> requestAdminDispatch(@RequestAttribute CurrentUser currentUser,@PathVariable long id){service.requestAdminDispatch(currentUser,id);return ApiResponse.ok();}
+ @PostMapping("/repair-orders/{id}/remind-manager-review") public ApiResponse<?> remindManagerReview(@RequestAttribute CurrentUser currentUser,@PathVariable long id){service.remindManagerReview(currentUser,id);return ApiResponse.ok();}
+ @PostMapping("/repair-orders/{id}/remind-accept") public ApiResponse<?> remindAccept(@RequestAttribute CurrentUser currentUser,@PathVariable long id){service.remindAccept(currentUser,id);return ApiResponse.ok();}
  @PostMapping("/repair-orders/{id}/decision") public ApiResponse<?> decision(@RequestAttribute CurrentUser currentUser,@PathVariable long id,@RequestBody Map<String,Object>b){service.decision(currentUser,id,b);return ApiResponse.ok();}
  @PostMapping("/repair-orders/{id}/result") public ApiResponse<?> result(@RequestAttribute CurrentUser currentUser,@PathVariable long id,@RequestBody Map<String,Object>b){service.result(currentUser,id,b);return ApiResponse.ok();}
  @PostMapping("/repair-orders/{id}/delay") public ApiResponse<?> delay(@RequestAttribute CurrentUser currentUser,@PathVariable long id,@RequestBody Map<String,Object>b){service.delay(currentUser,id,b);return ApiResponse.ok();}
+ @PostMapping("/repair-orders/{id}/emergency-call") public ApiResponse<?> emergencyCall(@RequestAttribute CurrentUser currentUser,@PathVariable long id,@RequestBody Map<String,Object>b){service.emergencyCall(currentUser,id,null,b);return ApiResponse.ok();}
+ @PutMapping("/repair-orders/{id}/emergency-call/{callId}") public ApiResponse<?> editEmergencyCall(@RequestAttribute CurrentUser currentUser,@PathVariable long id,@PathVariable long callId,@RequestBody Map<String,Object>b){service.emergencyCall(currentUser,id,callId,b);return ApiResponse.ok();}
+ @PostMapping("/repair-orders/{id}/delay-retry") public ApiResponse<?> delayRetry(@RequestAttribute CurrentUser currentUser,@PathVariable long id){service.authorizeDelayRetry(currentUser,id);return ApiResponse.ok();}
+ @PostMapping("/repair-orders/{id}/delay-supplement") public ApiResponse<?> supplementDelay(@RequestAttribute CurrentUser currentUser,@PathVariable long id,@RequestBody Map<String,Object>b){service.supplementDelay(currentUser,id,b);return ApiResponse.ok();}
  @PostMapping("/repair-orders/{id}/delay-review") public ApiResponse<?> delayReview(@RequestAttribute CurrentUser currentUser,@PathVariable long id,@RequestBody Map<String,Object>b){service.reviewDelay(currentUser,id,b);return ApiResponse.ok();}
  @PostMapping("/repair-orders/{id}/confirm") public ApiResponse<?> confirm(@RequestAttribute CurrentUser currentUser,@PathVariable long id,@RequestBody(required=false) Map<String,Object>b){service.confirm(currentUser,id,b==null?Map.of():b);return ApiResponse.ok();}
  @PostMapping("/repair-orders/{id}/evaluation") public ApiResponse<?> evaluate(@RequestAttribute CurrentUser currentUser,@PathVariable long id,@RequestBody Map<String,Object>b){service.evaluate(currentUser,id,b);return ApiResponse.ok();}
+ @PostMapping("/repair-orders/{id}/rework/{requestId}/withdraw") public ApiResponse<?> withdrawRework(@RequestAttribute CurrentUser currentUser,@PathVariable long id,@PathVariable long requestId){service.withdrawRework(currentUser,id,requestId);return ApiResponse.ok();}
  @PostMapping("/repair-orders/{id}/rework") public ApiResponse<?> rework(@RequestAttribute CurrentUser currentUser,@PathVariable long id,@RequestBody Map<String,Object>b){return ApiResponse.ok(service.rework(currentUser,id,b));}
 }

@@ -74,13 +74,14 @@ test('delay photos reuse the compressed picker and keep numbering after existing
     const page = mount(env);
     page.data.delayModal = true;
     page.data.delayFiles = [{ path: '/user-data/repair-1-aa.jpg', name: '现场照片1' }];
-    page.data.delayForm = { reason: '配件未到货', date: '2026-12-01', time: '10:00' };
+    page.data.delayForm = { reason: '配件未到货', requestedMinutes: '180' };
     await page.chooseDelayPhotos();
     assert.deepEqual(page.data.delayFiles.map(file => file.name), ['现场照片1', '现场照片2', '现场照片3']);
     await page.submitDelay();
     assert.equal(env.uploads.length, 3);
     const submitted = env.requests.find(item => item.url.endsWith('/repair-orders/9/delay'));
     assert.deepEqual(submitted.data.fileIds, [1, 2, 3]);
+    assert.equal(submitted.data.requestedMinutes, 180);
   } finally {
     Object.assign(global, env.original);
     delete require.cache[require.resolve('../pages/repair-detail/index')];

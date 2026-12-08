@@ -1,1 +1,6 @@
-{ "navigationBarTitleText": "首页" }
+{
+  "navigationBarTitleText": "首页",
+  "usingComponents": {
+    "work-schedule": "/components/work-schedule/index"
+  }
+}

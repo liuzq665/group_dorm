@@ -1,0 +1,16 @@
+<button class="hours-button" bindtap="open" loading="{{busy}}">工作时段</button>
+<root-portal wx:if="{{schedule}}">
+  <view class="hours-mask">
+    <view class="hours-panel" role="dialog">
+      <view class="hours-head"><text>报修工作时段</text><button bindtap="close">关闭</button></view>
+      <scroll-view scroll-y class="hours-scroll">
+        <text class="label">今日安排 · {{schedule.date}}</text><view>{{schedule.hours}}</view>
+        <text class="label">常规安排</text><view wx:for="{{schedule.week}}" wx:key="*this">{{item}}</view>
+        <text class="label">指定日期安排</text><view wx:for="{{schedule.exceptions}}" wx:key="*this">{{item}}</view>
+        <view wx:if="{{!schedule.exceptions.length}}">暂无单独安排的日期。</view>
+        <text class="label">时限计算</text><view>审核、候派、接单和维修时限仅累计工作时段内的时间。休息期间暂停计时，下一工作时段继续累计。学生修改和验收期限按自然日计算。</view>
+        <view>以上为当前安排。已提交工单的本轮时限按提交时生效的安排计算。</view>
+      </scroll-view>
+    </view>
+  </view>
+</root-portal>
